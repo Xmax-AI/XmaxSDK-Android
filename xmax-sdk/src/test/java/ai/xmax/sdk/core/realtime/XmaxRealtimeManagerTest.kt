@@ -37,6 +37,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class XmaxRealtimeManagerTest {
+    private val frontCamera = RealtimeCamera.Position(CameraPosition.FRONT)
+
     @Test
     fun `generation resolves canvas through the shared injected media service`() = runTest {
         val requestedSizes = mutableListOf<IntSize>()
@@ -47,7 +49,7 @@ class XmaxRealtimeManagerTest {
             }
         }
         val f = Fixture(StandardTestDispatcher(testScheduler), mediaService = service)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("shared service"))
 
@@ -61,7 +63,7 @@ class XmaxRealtimeManagerTest {
     fun `errors emitted by released media during close do not affect the next stream`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.listen()
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         f.media.onStop = {
             f.components.errorManager.forward(
                 XmaxError(XmaxErrorCode.MEDIA_ERROR, "Released capture failed"),
@@ -72,7 +74,7 @@ class XmaxRealtimeManagerTest {
         runCurrent()
         assertTrue(f.errors.isEmpty())
         f.media.onStop = {}
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         assertEquals(RealtimeConnectionState.READY, f.manager.currentState.connectionState)
         assertNotNull(f.media.currentTrack)
         f.manager.close()
@@ -85,7 +87,7 @@ class XmaxRealtimeManagerTest {
         assertNull(f.manager.currentCameraPreset)
         val initial = RealtimeVideoFormat(1080, 1920, 24, 1500, 3000)
         f.media.reportPreviewReadyOnCreate = false
-        val local = f.manager.createLocalCameraStream(initial, CameraPosition.BACK)
+        val local = f.manager.createLocalCameraStream(initial, RealtimeCamera.Position(CameraPosition.BACK))
         val updated = initial.copy(width = 1920, height = 1080)
         val preparingError = runCatching { f.manager.updateCameraFormat(updated) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (preparingError as XmaxError).code)
@@ -115,7 +117,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `default camera uses x21 format and preset updates preserve preview`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream()
+        val local = f.manager.createLocalCameraStream(camera = frontCamera)
         val expected = RealtimeVideoFormat(1080, 1920, 30)
         assertEquals(expected, f.manager.currentCameraVideoFormat)
         assertEquals(RealtimeCameraPreset.RESOLUTION_1080X1920, f.manager.currentCameraPreset)
@@ -158,9 +160,10 @@ class XmaxRealtimeManagerTest {
                     mediaService = MediaService(model),
                     options = RealtimeConfiguration(model = model),
                 )
-                val stream = f.manager.createLocalCameraStream(preset)
+                val stream = f.manager.createLocalCameraStream(preset, RealtimeCamera.Device("back"))
 
                 assertEquals(format, stream.videoTrack?.videoFormat)
+                assertEquals("back", stream.videoTrack?.cameraDevice?.id)
                 assertEquals(preset, f.manager.currentCameraPreset)
                 assertEquals(RealtimeConnectionState.READY, f.manager.currentState.connectionState)
                 f.manager.close()
@@ -175,7 +178,7 @@ class XmaxRealtimeManagerTest {
         assertNull(f.manager.downlinkQualityLevel)
         val idleError = runCatching { f.manager.setUplinkQualityLevel(RealtimeQualityLevel.L1) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (idleError as XmaxError).code)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val connectedError = runCatching { f.manager.setDownlinkQualityLevel(RealtimeQualityLevel.L1) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (connectedError as XmaxError).code)
@@ -193,7 +196,7 @@ class XmaxRealtimeManagerTest {
         history.write(true, 2)
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityHistory = history)
         val input = RealtimeVideoFormat(1080, 1920, 30)
-        val local = f.manager.createLocalCameraStream(input, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(input, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         val taskId = f.manager.currentState.taskId
@@ -227,7 +230,7 @@ class XmaxRealtimeManagerTest {
         history.write(false, 2)
         history.write(true, 2)
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityHistory = history)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         f.stream.encoderError = IllegalStateException("encoder failed")
@@ -249,7 +252,7 @@ class XmaxRealtimeManagerTest {
         history.write(false, 2)
         history.write(true, 2)
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityHistory = history)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         f.stream.downlinkBarrier = CompletableDeferred()
@@ -272,7 +275,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `manual quality choice does not disable later automatic changes`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         f.manager.setUplinkQualityLevel(RealtimeQualityLevel.L1)
@@ -291,7 +294,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `network video supports manual downlink but has no local uplink quality`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/video.mp4")
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
@@ -348,7 +351,7 @@ class XmaxRealtimeManagerTest {
     fun `live and server video inputs use the same aspect based padding`() = runTest {
         for (network in listOf(false, true)) {
             val f = Fixture(StandardTestDispatcher(testScheduler))
-            val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+            val local = f.manager.createLocalCameraStream(format, frontCamera)
             if (network) f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/video.mp4")
             f.stream.confirmation.complete(Unit)
             f.manager.startGeneration(local, RealtimeContext("first"))
@@ -462,7 +465,7 @@ class XmaxRealtimeManagerTest {
     fun `camera buckets retain capture and generation sizes while quality changes transport only`() = runTest {
         for (input in RealtimeModel.X2_1.supportedVideoFormats) {
             val f = Fixture(StandardTestDispatcher(testScheduler))
-            val local = f.manager.createLocalCameraStream(input, CameraPosition.FRONT)
+            val local = f.manager.createLocalCameraStream(input, frontCamera)
             f.stream.confirmation.complete(Unit)
             f.manager.startGeneration(local, RealtimeContext("first"))
             f.manager.setUplinkQualityLevel(RealtimeQualityLevel.L5)
@@ -483,7 +486,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `automatic tiers are restored after disconnect`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         repeat(3) {
@@ -506,7 +509,7 @@ class XmaxRealtimeManagerTest {
         val entries = mutableMapOf<String, QualityHistory.Entry>()
         fun history() = QualityHistory(readValue = { entries[it] }, writeValue = { key, entry -> entries[key] = entry }, now = { now })
         val first = Fixture(StandardTestDispatcher(testScheduler), qualityHistory = history(), qualityNow = { testScheduler.currentTime })
-        val firstLocal = first.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val firstLocal = first.manager.createLocalCameraStream(format, frontCamera)
         first.stream.confirmation.complete(Unit)
         first.manager.startGeneration(firstLocal, RealtimeContext("first"))
         repeat(3) {
@@ -519,7 +522,7 @@ class XmaxRealtimeManagerTest {
         first.manager.close()
 
         val second = Fixture(StandardTestDispatcher(testScheduler), qualityHistory = history())
-        val local = second.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = second.manager.createLocalCameraStream(format, frontCamera)
         second.stream.confirmation.complete(Unit)
         second.manager.startGeneration(local, RealtimeContext("restored"))
         assertEquals(RealtimeVideoFormat(528, 960, 24), second.stream.encoderFormats.last())
@@ -547,7 +550,7 @@ class XmaxRealtimeManagerTest {
                 options = RealtimeConfiguration(isAdaptiveQualityEnabled = false),
             )
             val input = f.manager.options.model.defaultCameraVideoFormat
-            val local = f.manager.createLocalCameraStream(input, CameraPosition.FRONT)
+            val local = f.manager.createLocalCameraStream(input, frontCamera)
             if (network) f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/video.mp4")
             f.manager.setNetworkQualityListener { }
             f.stream.confirmation.complete(Unit)
@@ -583,7 +586,7 @@ class XmaxRealtimeManagerTest {
     fun `adaptive uplink and downlink use original baselines without public listeners`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
         val input = RealtimeVideoFormat(1080, 1920, 30)
-        val local = f.manager.createLocalCameraStream(input, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(input, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         val taskId = f.manager.currentState.taskId
@@ -619,7 +622,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `queued samples are invalidated by foreground actions and disconnect`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         val listener = checkNotNull(f.stream.adaptiveListener)
@@ -654,7 +657,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `reference update preempts suspended adaptive signal without disconnect`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         val taskId = f.manager.currentState.taskId
@@ -677,7 +680,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `failed downlink adjustment preserves generation and stored tier`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         f.stream.downlinkError = IllegalStateException("signal failed")
@@ -697,7 +700,7 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `network video adapts downlink only and reuses successful history`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler), qualityNow = { testScheduler.currentTime })
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/video.mp4")
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
@@ -719,7 +722,7 @@ class XmaxRealtimeManagerTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val gate = CompletableDeferred<Unit>()
         f.media.cameraStartBarrier = gate
-        val camera = async { f.manager.createLocalCameraStream(format, CameraPosition.FRONT) }
+        val camera = async { f.manager.createLocalCameraStream(format, frontCamera) }
         runCurrent()
         val local = UplinkVideoStatisticsListener { }
         val remote = DownlinkVideoStatisticsListener { }
@@ -749,7 +752,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `listener updates during close remain on shared components for the next stream`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.setUplinkVideoStatisticsListener { }
         f.manager.setDownlinkVideoStatisticsListener { }
         val gate = CompletableDeferred<Unit>()
@@ -778,7 +781,7 @@ class XmaxRealtimeManagerTest {
         }
         registration.await()
         closing.await()
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         assertNull(f.stream.registeredUplinkStatisticsListener)
         assertSame(remote, f.stream.registeredDownlinkStatisticsListener)
         assertSame(network, f.stream.registeredNetworkQualityListener)
@@ -788,7 +791,7 @@ class XmaxRealtimeManagerTest {
         f.manager.setNetworkQualityListener(null)
         f.manager.setPerformanceAlarmListener(null)
         f.manager.close()
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         assertNull(f.stream.registeredUplinkStatisticsListener)
         assertNull(f.stream.registeredDownlinkStatisticsListener)
         assertNull(f.stream.registeredNetworkQualityListener)
@@ -854,7 +857,7 @@ class XmaxRealtimeManagerTest {
                 operationMutex.withLock {
                     f.manager.close()
                     f.manager.setLocalAudioVolume(0.45f)
-                    f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+                    f.manager.createLocalCameraStream(format, frontCamera)
                 }
             }
 
@@ -1227,7 +1230,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `generation replacement during session creation starts only latest context`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.listen()
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         val release = CompletableDeferred<Unit>()
         f.session.createBarrier = release
         f.stream.confirmation = CompletableDeferred(Unit)
@@ -1252,7 +1255,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `both generation overloads share replacement and preserve established connection`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.listen()
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val first = async { f.manager.startGeneration(local, RealtimeContext("A")) }
         runCurrent()
@@ -1272,7 +1275,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `overlapping context updates keep existing task and apply latest context`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.listen()
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation = CompletableDeferred(Unit)
         f.manager.startGeneration(local, RealtimeContext("initial"))
         val taskId = f.manager.currentState.taskId
@@ -1367,7 +1370,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `toggling after selecting an external camera fails without interrupting generation`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream()
+        val local = f.manager.createLocalCameraStream(camera = frontCamera)
         f.manager.switchCamera("usb")
         assertEquals(true, local.videoTrack?.cameraDevice?.isExternal)
         f.stream.confirmation = CompletableDeferred(Unit)
@@ -1387,7 +1390,10 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `camera rotation works during generation without restarting the session or task`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(rotation = RealtimeCameraRotation.ROTATION_90)
+        val local = f.manager.createLocalCameraStream(
+            camera = frontCamera,
+            rotation = RealtimeCameraRotation.ROTATION_90,
+        )
         assertEquals(RealtimeCameraRotation.ROTATION_90, f.media.cameraRotationAtCreation)
         f.stream.confirmation = CompletableDeferred(Unit)
         f.manager.startGeneration(local, RealtimeContext("initial"))
@@ -1408,7 +1414,7 @@ class XmaxRealtimeManagerTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.media.reportPreviewReadyOnCreate = false
 
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         assertEquals(RealtimeConnectionState.PREPARING, f.manager.currentState.connectionState)
 
         f.media.registeredCameraPreviewReadyListener?.onCameraPreviewReady()
@@ -1420,8 +1426,8 @@ class XmaxRealtimeManagerTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val local = f.manager.createLocalCameraStream(
             format,
-            CameraPosition.FRONT,
-            useMicrophone = true,
+            camera = frontCamera,
+            microphone = RealtimeMicrophone.SystemDefault,
         )
         assertEquals(0, f.media.microphoneStartCount)
 
@@ -1453,9 +1459,9 @@ class XmaxRealtimeManagerTest {
         manager.setRemoteAudioVolume(0f)
         assertEquals(0f, manager.localAudioVolume)
         assertEquals(0f, manager.remoteAudioVolume)
-        manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        manager.createLocalCameraStream(format, frontCamera)
         manager.close()
-        manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        manager.createLocalCameraStream(format, frontCamera)
         assertSame(media, f.components.mediaController)
         assertSame(stream, f.components.streamController)
         assertEquals(0f, media.volumeAtStart)
@@ -1477,7 +1483,7 @@ class XmaxRealtimeManagerTest {
         assertEquals(0.61f, manager.remoteAudioVolume)
         media.volumeError = null
         stream.volumeError = null
-        manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        manager.createLocalCameraStream(format, frontCamera)
         assertEquals(3, media.cameraStartCount)
         assertEquals(0.2f, media.volumeAtStart)
         assertEquals(0f, stream.volume)
@@ -1487,7 +1493,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `new camera and image streams reset remote volume to zero`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         f.manager.setRemoteAudioVolume(0.35f)
-        f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        f.manager.createLocalCameraStream(format, frontCamera)
         assertEquals(0f, f.stream.volume)
         assertEquals(0f, f.manager.remoteAudioVolume)
         f.manager.stopLocalCameraStream()
@@ -1506,7 +1512,7 @@ class XmaxRealtimeManagerTest {
         f.media.createError = failure
 
         val thrown = runCatching {
-            f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+            f.manager.createLocalCameraStream(format, frontCamera)
         }.exceptionOrNull() as XmaxError
         assertEquals(failure.code, thrown.code)
         assertEquals(0.35f, f.stream.volume)
@@ -1534,7 +1540,7 @@ class XmaxRealtimeManagerTest {
         manager.setUplinkVideoStatisticsListener(uplinkStatisticsListener)
         manager.setDownlinkVideoStatisticsListener(downlinkStatisticsListener)
         assertEquals(0, f.media.cameraStartCount)
-        manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        manager.createLocalCameraStream(format, frontCamera)
         manager.close()
         runCurrent()
 
@@ -1542,7 +1548,7 @@ class XmaxRealtimeManagerTest {
         runCurrent()
         assertTrue(errors.isEmpty())
 
-        manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        manager.createLocalCameraStream(format, frontCamera)
         assertEquals(2, f.media.cameraStartCount)
         assertNotNull(f.media.registeredCameraPreviewReadyListener)
         assertSame(networkListener, f.stream.registeredNetworkQualityListener)
@@ -1554,7 +1560,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `generation mutes preview before connection and cancellation restores it after rollback`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         val release = CompletableDeferred<Unit>()
         f.session.createBarrier = release
         val start = async { f.manager.startGeneration(local, RealtimeContext("video")) }
@@ -1575,7 +1581,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `generation connection failure restores preview regardless of error code`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.session.createError = XmaxError(XmaxErrorCode.INVALID_API_KEY, "missing key")
         assertTrue(runCatching { f.manager.startGeneration(local, RealtimeContext("video")) }.isFailure)
         assertEquals(true, f.media.muteChanges.first())
@@ -1587,7 +1593,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `close preempts session creation and old rollback cannot clear a new session`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         val release = CompletableDeferred<Unit>()
         f.session.createBarrier = release
         val start = async { f.manager.connect(local) }
@@ -1601,7 +1607,7 @@ class XmaxRealtimeManagerTest {
         assertNull(f.media.currentTrack)
         assertTrue(f.errors.isEmpty())
         f.session.createBarrier = null
-        val newLocal = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val newLocal = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(newLocal)
         assertEquals("session-2", f.manager.currentState.sessionId)
         runCurrent()
@@ -1611,7 +1617,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `disconnect while awaiting SEI releases connection retains preview and permits restart`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val start = async { f.manager.startGeneration(RealtimeContext("first")) }
         runCurrent()
@@ -1633,7 +1639,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `terminal heartbeat failure runs cleanup outside failing job and reports once`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val f = Fixture(dispatcher)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.listen()
         f.manager.connect(local)
         assertEquals(null, f.session.failure)
@@ -1655,7 +1661,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `connection failure throws and callbacks but update failure preserves generation`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.listen()
         val fatal = XmaxError(XmaxErrorCode.NETWORK_ERROR, "offline")
         f.session.createError = fatal
@@ -1682,7 +1688,7 @@ class XmaxRealtimeManagerTest {
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, invalid.code)
         val connectionError = XmaxError(XmaxErrorCode.INVALID_API_KEY, "empty key")
         f.session.createError = connectionError
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         runCatching { f.manager.connect(local) }
         runCurrent()
         assertEquals(RealtimeConnectionState.READY, f.manager.currentState.connectionState)
@@ -1693,7 +1699,7 @@ class XmaxRealtimeManagerTest {
 
     @Test fun `fatal generation error releases connection and permits reconnect`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.listen()
         f.manager.connect(local)
         val failure = XmaxError(XmaxErrorCode.TIMEOUT, "SEI timed out")
@@ -1717,7 +1723,7 @@ class XmaxRealtimeManagerTest {
         val rtc = RtcManagingStub()
         val render = RenderController(rtc, renderDispatcher = StandardTestDispatcher(testScheduler))
         val f = Fixture(StandardTestDispatcher(testScheduler), render)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         assertTrue(f.session.heartbeatCalls.isEmpty())
         val remote = RemoteStream("room-1", "bot")
@@ -1765,7 +1771,7 @@ class XmaxRealtimeManagerTest {
         val render = RenderController(rtc, renderDispatcher = StandardTestDispatcher(testScheduler))
         val f = Fixture(StandardTestDispatcher(testScheduler), render)
         f.listen()
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val start = async { f.manager.startGeneration(RealtimeContext("first")) }
         runCurrent()
@@ -1791,7 +1797,7 @@ class XmaxRealtimeManagerTest {
         val render = RenderController(rtc, remoteFrameReadyTimeoutMillis = 1_000, renderDispatcher = StandardTestDispatcher(testScheduler))
         val f = Fixture(StandardTestDispatcher(testScheduler), render)
         f.listen()
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val remote = RemoteStream("room-1", "bot")
         val start = async { runCatching { f.manager.startGeneration(RealtimeContext("first")) } }
@@ -1842,7 +1848,7 @@ class XmaxRealtimeManagerTest {
     @Test fun `timing measures reconnects but skips updates and cancellation`() = runTest {
         val logs = mutableListOf<String>()
         val f = Fixture(StandardTestDispatcher(testScheduler), timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add))
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.stream.confirmation.complete(Unit)
         f.manager.startGeneration(local, RealtimeContext("first"))
         assertEquals(1, logs.size)
@@ -1872,7 +1878,7 @@ class XmaxRealtimeManagerTest {
         val render = ai.xmax.sdk.render.RenderController(rtc, renderDispatcher = dispatcher,
             frameDispatcher = frames)
         val f = Fixture(dispatcher, render, frames = frames)
-        val local = f.manager.createLocalCameraStream(format, CameraPosition.FRONT)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val received = mutableListOf<Long>()
         f.manager.setRemoteMediaFrameListener { received += it.presentationTimeUs }

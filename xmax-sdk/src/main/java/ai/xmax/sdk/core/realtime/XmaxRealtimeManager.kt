@@ -371,50 +371,6 @@ internal class XmaxRealtimeManager(
     }
 
     /**
-     * Creates a local camera stream and starts its preview.
-     *
-     * Bind the returned track to a preview view. The state becomes [RealtimeConnectionState.READY] after
-     * the preview receives a valid frame. Your app must obtain camera permission before calling this method.
-     *
-     * @param videoFormat The camera capture and encoding format, subject to the model's constraints.
-     * @param position The camera position to use initially.
-     * @param useMicrophone Whether to capture microphone audio while connected, without local playback.
-     * Your app must obtain recording permission before enabling it.
-     * @return A media stream containing the local camera video track.
-     */
-    override suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Boolean,
-    ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = videoFormat,
-        position = position,
-        useMicrophone = useMicrophone,
-        rotation = RealtimeCameraRotation.ROTATION_0,
-    )
-
-    /**
-     * Creates a camera stream using the requested orientation correction.
-     *
-     * @param videoFormat The model-supported output format.
-     * @param position The initial camera position.
-     * @param useMicrophone Whether to capture microphone audio while connected.
-     * @param rotation The clockwise correction relative to automatic orientation.
-     * @return The local camera stream.
-     */
-    override suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Boolean,
-        rotation: RealtimeCameraRotation,
-    ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = videoFormat,
-        camera = RealtimeCamera.Position(position),
-        microphone = if (useMicrophone) RealtimeMicrophone.SystemDefault else RealtimeMicrophone.Disabled,
-        rotation = rotation,
-    )
-
-    /**
      * Starts a local stream with the selected camera and microphone.
      *
      * @param videoFormat The model-supported output format.

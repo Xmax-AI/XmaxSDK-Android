@@ -239,8 +239,8 @@ setContentView(videoView)
 // Create a camera stream and bind the preview
 // Obtain camera permission first
 val localStream = realtime.createLocalCameraStream(
-    position = CameraPosition.FRONT,
-    useMicrophone = false
+    camera = RealtimeCamera.Position(CameraPosition.FRONT),
+    microphone = RealtimeMicrophone.Disabled
 )
 videoView.localTrack = localStream.videoTrack
 

@@ -133,7 +133,7 @@ private val pipelines = listOf(
         color = Mint,
         titleResource = R.string.feed_camera_title,
         subtitleResource = R.string.feed_camera_subtitle,
-        capability = "createLocalCameraStream()",
+        capability = "createLocalCameraStream(camera = …)",
         action = XLabFeedAction.CAMERA,
     ),
     PipelineUiModel(

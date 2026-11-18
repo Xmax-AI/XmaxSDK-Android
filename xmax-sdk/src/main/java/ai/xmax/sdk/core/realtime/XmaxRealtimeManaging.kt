@@ -228,40 +228,21 @@ public interface XmaxRealtimeManaging {
      * Creates a camera stream with a resolution preset and the model's default frame rate.
      *
      * @param preset The model-supported camera resolution.
-     * @param position The initial camera position.
-     * @param useMicrophone Whether to use the microphone; recording permission is required, and capture
-     * starts on connection.
-     * @return A media stream containing the local camera track.
-     * @throws XmaxError If the preset, permissions, operation conflicts, or capture startup prevent creation.
-     */
-    public suspend fun createLocalCameraStream(
-        preset: RealtimeCameraPreset,
-        position: CameraPosition = CameraPosition.FRONT,
-        useMicrophone: Boolean = false,
-    ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = resolveCameraPreset(preset),
-        position = position,
-        useMicrophone = useMicrophone,
-    )
-
-    /**
-     * Creates a camera stream from a resolution preset with an optional orientation correction.
-     *
-     * @param preset The model-supported camera resolution.
-     * @param position The initial camera position.
-     * @param useMicrophone Whether to capture microphone audio while connected.
+     * @param camera The camera position or identifier from [MediaDevices.listCameraDevices].
+     * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @return A media stream containing the local camera track.
+     * @return The stream containing the local camera track.
+     * @throws XmaxError If the preset, permissions, selected device, or camera startup prevents creation.
      */
     public suspend fun createLocalCameraStream(
         preset: RealtimeCameraPreset,
-        position: CameraPosition = CameraPosition.FRONT,
-        useMicrophone: Boolean = false,
+        camera: RealtimeCamera,
+        microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
     ): RealtimeMediaStream = createLocalCameraStream(
         videoFormat = resolveCameraPreset(preset),
-        position = position,
-        useMicrophone = useMicrophone,
+        camera = camera,
+        microphone = microphone,
         rotation = rotation,
     )
 
@@ -281,89 +262,12 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
-     * Creates a local camera stream using the model's default video format.
-     *
-     * The microphone is disabled by default; your app must obtain required permissions first.
-     *
-     * @param position The camera position; defaults to `CameraPosition.FRONT`.
-     * @param useMicrophone Whether to use the microphone; requires recording permission and defaults to
-     * false.
-     * @return A media stream containing the local camera video track.
-     */
-    public suspend fun createLocalCameraStream(
-        position: CameraPosition = CameraPosition.FRONT,
-        useMicrophone: Boolean = false,
-    ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = options.model.defaultCameraVideoFormat,
-        position = position,
-        useMicrophone = useMicrophone,
-    )
-
-    /**
-     * Creates a camera stream at the model's default format with an optional orientation correction.
-     *
-     * @param position The initial camera position.
-     * @param useMicrophone Whether to capture microphone audio while connected.
-     * @param rotation The clockwise correction relative to automatic orientation.
-     * @return A media stream containing the local camera track.
-     */
-    public suspend fun createLocalCameraStream(
-        position: CameraPosition = CameraPosition.FRONT,
-        useMicrophone: Boolean = false,
-        rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-    ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = options.model.defaultCameraVideoFormat,
-        position = position,
-        useMicrophone = useMicrophone,
-        rotation = rotation,
-    )
-
-    /**
-     * Creates a local camera stream and starts its preview.
-     *
-     * XmaxSDK owns camera and microphone capture. Your app must obtain camera permission before
-     * creation and recording permission before enabling the microphone. Microphone capture starts
-     * on connection and stops on disconnection without local playback. Input dimensions must
-     * satisfy the model constraints.
-     *
-     * @param videoFormat Video dimensions, frame rate, and uplink encoding options.
-     * @param position The front or rear camera to use.
-     * @param useMicrophone Whether to use the microphone; requires recording permission and defaults to
-     * false.
-     * @return A media stream containing the local camera video track.
-     */
-    public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Boolean = false,
-    ): RealtimeMediaStream
-
-    /**
-     * Creates a local camera stream and starts preview with the specified orientation correction.
-     *
-     * Your app must obtain camera permission and, when enabling the microphone, recording
-     * permission. The same corrected frames drive preview and generation.
-     *
-     * @param videoFormat The fixed output dimensions, frame rate, and uplink encoding settings.
-     * @param position The initial camera position.
-     * @param useMicrophone Whether to capture microphone audio while connected.
-     * @param rotation The clockwise correction relative to automatic orientation. Zero preserves
-     * automatic orientation.
-     * @return A media stream containing the local camera track.
-     */
-    public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat,
-        position: CameraPosition,
-        useMicrophone: Boolean = false,
-        rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-    ): RealtimeMediaStream
-
-    /**
      * Creates a local camera stream with explicit camera and microphone selections.
      *
-     * Bind the returned track to a preview view. Enabled microphones require recording permission
-     * and start capturing on connection. An explicit microphone input is verified when recording
-     * starts.
+     * Obtain camera permission before calling this method and bind the returned track to a preview
+     * view. The state becomes [RealtimeConnectionState.READY] after the preview receives a frame.
+     * Enabled microphones require recording permission and capture audio only while connected.
+     * An explicitly selected microphone is verified when recording starts.
      *
      * @param videoFormat The model-supported output format, defaulting to the model's camera format.
      * @param camera The camera position or identifier from [MediaDevices.listCameraDevices].

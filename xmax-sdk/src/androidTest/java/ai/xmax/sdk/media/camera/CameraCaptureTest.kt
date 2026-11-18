@@ -66,7 +66,9 @@ class CameraCaptureTest {
                 realtime.setStateListener { state ->
                     if (state.connectionState == RealtimeConnectionState.READY) ready.complete(Unit)
                 }
-                val stream = realtime.createLocalCameraStream()
+                val stream = realtime.createLocalCameraStream(
+                    camera = RealtimeCamera.Position(CameraPosition.FRONT),
+                )
                 assertEquals(RealtimeConnectionState.PREPARING, realtime.currentState.connectionState)
                 scenario.onActivity { activity ->
                     activity.setContentView(XmaxRealtimeVideoView(activity).apply { track = stream.videoTrack })
