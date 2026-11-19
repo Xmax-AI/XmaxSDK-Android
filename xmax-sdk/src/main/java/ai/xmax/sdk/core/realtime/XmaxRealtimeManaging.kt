@@ -254,12 +254,22 @@ public interface XmaxRealtimeManaging {
      */
     private fun resolveCameraPreset(
         preset: RealtimeCameraPreset,
-    ): RealtimeVideoFormat = options.model.supportedVideoFormats.firstOrNull {
-        it.width == preset.size.width && it.height == preset.size.height
-    } ?: throw XmaxError(
-        XmaxErrorCode.INVALID_CONFIGURATION,
-        "Model does not support the requested camera preset",
-    )
+    ): RealtimeVideoFormat {
+        val model = options.model
+        val formats = model.supportedVideoFormats
+        if (formats.isEmpty()) return RealtimeVideoFormat(
+            preset.size.width,
+            preset.size.height,
+            model.defaultFrameRate,
+        )
+
+        return formats.firstOrNull {
+            it.width == preset.size.width && it.height == preset.size.height
+        } ?: throw XmaxError(
+            XmaxErrorCode.INVALID_CONFIGURATION,
+            "Model does not support the requested camera preset",
+        )
+    }
 
     /**
      * Creates a local camera stream with explicit camera and microphone selections.

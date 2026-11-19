@@ -150,7 +150,7 @@ internal object XmaxRealtimeFactory {
         cleanupResources(
             { if (connection) generationManager.reset(taskId) else generationManager.stop(taskId) },
             { if (connection) connectionManager.disconnect() },
-            { if (connection) mediaController.stopMicrophoneCapture() },
+            { if (connection) mediaController.stopConnection() },
             { mediaController.setLocalAudioPreviewMuted(false) },
             { if (all) mediaController.stopLocalStream() },
         )
@@ -167,7 +167,7 @@ internal object XmaxRealtimeFactory {
      * @param context The Android context used for system services and media resources.
      * @param apiService The client for server API requests.
      * @param dispatcher The dispatcher for lifecycle work and asynchronous failures.
-     * @return Shared components whose camera and RTC resources initialize only when media starts.
+     * @return Shared components whose RTC engine initializes when a session is opened.
      */
     fun make(
         options: RealtimeConfiguration,
@@ -202,7 +202,7 @@ internal object XmaxRealtimeFactory {
             rtcManager = rtcManager,
             roomController = RoomController(
                 rtcManager = rtcManager,
-                redundantSignalingEnabled = options.model == RealtimeModel.X2_1,
+                redundantSignalingEnabled = options.model.redundantSignalingEnabled,
                 relayMessage = { message ->
                     val session = connectionManager.currentSession
                     val data = JSONObject(message)
@@ -244,7 +244,6 @@ internal object XmaxRealtimeFactory {
                 audioErrorListener = onError,
             ),
             imageController = ImageController(
-                rtcManager = rtcManager,
                 imageSourceController = ImageSourceController(
                     context = context.applicationContext,
                     imageManager = ImageManager(),
@@ -254,7 +253,6 @@ internal object XmaxRealtimeFactory {
                 ),
             ),
             videoController = VideoController(
-                rtcManager = rtcManager,
                 mediaSourceController = MediaSourceController(
                     metadataManager = MediaFileMetadataManager(context),
                     mediaService = mediaService,
@@ -267,7 +265,6 @@ internal object XmaxRealtimeFactory {
                 ),
             ),
             externalController = ExternalVideoController(
-                rtc = rtcManager,
                 mediaService = mediaService,
                 videoListener = streamController::pushLocalVideoFrame,
                 audioListener = streamController::pushLocalAudioFrame,
@@ -287,7 +284,10 @@ internal object XmaxRealtimeFactory {
             ),
         )
         connectionManager = XmaxRealtimeConnectionManager(
-            sessionService = RealtimeSessionService(apiService),
+            sessionService = RealtimeSessionService(
+                apiService = apiService,
+                requestedProvider = options.provider,
+            ),
             interactionController = mediaController,
             renderController = renderController,
             streamController = streamController,

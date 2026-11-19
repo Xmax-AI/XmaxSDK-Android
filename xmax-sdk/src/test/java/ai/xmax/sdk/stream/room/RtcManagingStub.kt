@@ -18,6 +18,8 @@ import android.view.View
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
+import ai.xmax.sdk.foundation.rtc.RtcEngineManager
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.foundation.rtc.RtcQualityLevel
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
@@ -27,6 +29,7 @@ import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 
 internal sealed interface RtcManagingCall {
     data object Initialize : RtcManagingCall
+    data class InitializeFor(val provider: RtcProvider, val appId: String) : RtcManagingCall
     data object Destroy : RtcManagingCall
     data class ConfigureVideoEncoding(
         val configuration: VideoEncodingConfiguration,
@@ -89,8 +92,14 @@ internal class RtcManagingStub(
             (call as? RtcManagingCall.ConfigureVideoEncoding)?.configuration
         }
 
-    override suspend fun initialize() {
-        record(RtcManagingCall.Initialize)
+    override suspend fun initialize(provider: RtcProvider, appId: String) {
+        record(
+            if (provider == RtcProvider.AGORA && appId == RtcEngineManager.DEFAULT_APP_ID) {
+                RtcManagingCall.Initialize
+            } else {
+                RtcManagingCall.InitializeFor(provider, appId)
+            },
+        )
     }
 
     override suspend fun destroy() {

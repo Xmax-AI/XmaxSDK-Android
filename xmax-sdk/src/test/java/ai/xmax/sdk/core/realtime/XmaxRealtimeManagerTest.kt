@@ -1974,7 +1974,12 @@ private class SessionStub : RealtimeSessionServicing {
         withContext(NonCancellable) { createBarrier?.await() }
         return RealtimeSession("session-${++count}", userId = "local", status = "ACTIVE", closeReason = null, connection = RealtimeSessionConnection("room-$count", "local", "token", "bot"))
     }
-    override fun startHeartbeat(sessionId: String, firstHeartbeatGraceSeconds: Int, onFailure: RealtimeSessionHeartbeatFailureHandler) {
+    override fun startHeartbeat(
+        sessionId: String,
+        firstHeartbeatGraceSeconds: Int,
+        onRenewed: (RealtimeSession) -> Unit,
+        onFailure: RealtimeSessionHeartbeatFailureHandler,
+    ) {
         failure = onFailure
         heartbeatCalls += sessionId to firstHeartbeatGraceSeconds
     }
@@ -2049,7 +2054,7 @@ private class MediaStub : MediaControlling {
         createError?.let { throw it }
         currentTrack!!.updateVideoFormat(videoFormat)
     }
-    override suspend fun stopMicrophoneCapture() {
+    override suspend fun stopConnection() {
         if (hasAudio) microphoneStopCount += 1
     }
     override suspend fun createLocalImageStream(

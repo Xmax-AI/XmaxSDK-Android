@@ -1,5 +1,5 @@
 //
-//  RtcVideoConverterTest.kt
+//  AgoraRtcVideoConverterTest.kt
 //  XmaxSDK
 //  Repo: https://github.com/Xmax-AI/XmaxSDK-Android
 //
@@ -9,9 +9,10 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.*
+import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import io.agora.rtc2.Constants
 import io.agora.rtc2.video.AgoraVideoFrame
 import io.agora.rtc2.video.VideoCanvas
@@ -19,11 +20,11 @@ import io.agora.rtc2.video.VideoEncoderConfiguration
 import org.junit.Assert.*
 import org.junit.Test
 
-class RtcVideoConverterTest {
+class AgoraRtcVideoConverterTest {
     @Test
     fun `encoder preserves supplied frame orientation and encoding budget`() {
         val configuration = VideoEncodingConfiguration(1024, 1920, 30, 100, 2000)
-        val result = RtcVideoConverter.makeEncoderConfiguration(configuration)
+        val result = AgoraRtcVideoConverter.makeEncoderConfiguration(configuration)
 
         assertEquals(VideoEncoderConfiguration.MIRROR_MODE_TYPE.MIRROR_MODE_DISABLED, result.mirrorMode)
         assertEquals(1024, result.dimensions.width)
@@ -36,17 +37,17 @@ class RtcVideoConverterTest {
     @Test
     fun `remote canvas preserves the source orientation and user identity`() {
         VideoContentMode.entries.forEach { mode ->
-            val remote = RtcVideoConverter.makeCanvas(null, mode, uid = 123)
+            val remote = AgoraRtcVideoConverter.makeCanvas(null, mode, uid = 123)
 
             assertEquals(Constants.VIDEO_MIRROR_MODE_DISABLED, remote.mirrorMode)
-            assertEquals(RtcVideoConverter.convertRenderMode(mode), remote.renderMode)
+            assertEquals(AgoraRtcVideoConverter.convertRenderMode(mode), remote.renderMode)
             assertEquals(123, remote.uid)
         }
     }
 
     @Test fun `render modes preserve aspect ratio`() {
-        assertEquals(VideoCanvas.RENDER_MODE_FIT, RtcVideoConverter.convertRenderMode(VideoContentMode.FIT))
-        assertEquals(VideoCanvas.RENDER_MODE_HIDDEN, RtcVideoConverter.convertRenderMode(VideoContentMode.FILL))
+        assertEquals(VideoCanvas.RENDER_MODE_FIT, AgoraRtcVideoConverter.convertRenderMode(VideoContentMode.FIT))
+        assertEquals(VideoCanvas.RENDER_MODE_HIDDEN, AgoraRtcVideoConverter.convertRenderMode(VideoContentMode.FILL))
     }
 
     @Test fun `NV12 plane ranges padding rotation and microseconds are converted`() {
@@ -54,7 +55,7 @@ class RtcVideoConverterTest {
             VideoFramePlane(byteArrayOf(99, 1, 2, 0, 3, 4, 0), 3, byteOffset = 1, byteLength = 6),
             VideoFramePlane(byteArrayOf(99, 5, 6), 2, byteOffset = 1, byteLength = 2),
         ), VideoRotation.ROTATION_90)
-        val converted = RtcVideoConverter.convertFrame(frame)
+        val converted = AgoraRtcVideoConverter.convertFrame(frame)
         assertEquals(AgoraVideoFrame.FORMAT_NV21, converted.format)
         assertEquals(2, converted.stride)
         assertEquals(2, converted.height)
@@ -68,11 +69,11 @@ class RtcVideoConverterTest {
             VideoFramePlane(byteArrayOf(1, 2, 3, 4), 2),
             VideoFramePlane(byteArrayOf(5), 1), VideoFramePlane(byteArrayOf(6), 1),
         ))
-        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), RtcVideoConverter.convertFrame(planar).buf)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), AgoraRtcVideoConverter.convertFrame(planar).buf)
         val packed = VideoFrame(VideoFormat(1, 1, VideoPixelFormat.ARGB), 0, listOf(
             VideoFramePlane(byteArrayOf(4, 3, 2, 1), 4),
         ))
-        assertArrayEquals(byteArrayOf(3, 2, 1, 4), RtcVideoConverter.convertFrame(packed).buf)
+        assertArrayEquals(byteArrayOf(3, 2, 1, 4), AgoraRtcVideoConverter.convertFrame(packed).buf)
     }
 
     @Test
@@ -88,19 +89,19 @@ class RtcVideoConverterTest {
             ),
         )
 
-        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), RtcVideoConverter.convertFrame(frame).buf)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), AgoraRtcVideoConverter.convertFrame(frame).buf)
     }
 
     @Test fun `invalid planes fail before native submission`() {
         val frame = VideoFrame(VideoFormat(2, 2, VideoPixelFormat.I420), 0, listOf(VideoFramePlane(ByteArray(4), 2)))
-        assertThrows(IllegalArgumentException::class.java) { RtcVideoConverter.convertFrame(frame) }
+        assertThrows(IllegalArgumentException::class.java) { AgoraRtcVideoConverter.convertFrame(frame) }
         val short = VideoFrame(VideoFormat(2, 2, VideoPixelFormat.RGBA), 0, listOf(VideoFramePlane(ByteArray(4), 8)))
-        assertThrows(IllegalArgumentException::class.java) { RtcVideoConverter.convertFrame(short) }
+        assertThrows(IllegalArgumentException::class.java) { AgoraRtcVideoConverter.convertFrame(short) }
     }
 
     @Test fun `encoder maps bitrate orientation and degradation preference`() {
         VideoEncodingConfiguration.EncoderPreference.entries.forEach { preference ->
-            val config = RtcVideoConverter.makeEncoderConfiguration(VideoEncodingConfiguration(
+            val config = AgoraRtcVideoConverter.makeEncoderConfiguration(VideoEncodingConfiguration(
                 1024, 1920, 30, 100, 2000, preference,
             ))
             assertEquals(1024, config.dimensions.width)

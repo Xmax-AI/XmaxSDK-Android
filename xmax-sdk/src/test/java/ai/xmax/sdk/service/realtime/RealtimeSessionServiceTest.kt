@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.service.realtime
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
@@ -182,30 +183,173 @@ public class RealtimeSessionServiceTest {
     }
 
     @Test
-    public fun `create session sends the public model identifier`() = runTest {
+    public fun `automatic provider uses the response and leaves the request field absent`() = runTest {
         for (model in RealtimeModel.entries) {
+            val api = RealtimeApiServiceStub(
+                ApiBehavior.Success(
+                    JSONObject()
+                        .put("sessionUid", "session")
+                        .put("userUid", "business-user")
+                        .put("modelExtra", providerCredentials(RtcProvider.AGORA.id)),
+                ),
+            )
+
+            val session = RealtimeSessionService(api).createSession(model)
+
+            assertEquals(RtcProvider.AGORA, session.connection?.provider)
+            assertEquals("rtc-app", session.connection?.appId)
+            assertEquals("agora-user", session.connection?.userId)
+            assertEquals("agora-bot", session.connection?.botName)
+            val body = JSONObject(api.requests.single().body!!)
+            assertEquals(model.id, body.getString("model"))
+            assertEquals(false, body.has("provider"))
+        }
+    }
+
+    @Test
+    public fun `selected provider is sent and validated before using its credentials`() = runTest {
+        for (provider in RtcProvider.entries) {
+            val api = RealtimeApiServiceStub(
+                ApiBehavior.Success(
+                    JSONObject()
+                        .put("sessionUid", "session")
+                        .put("modelExtra", providerCredentials(provider.id).toString()),
+                ),
+            )
+
+            val session = RealtimeSessionService(api, requestedProvider = provider)
+                .createSession(RealtimeModel.X2_1_FIX)
+
+            assertEquals(provider, session.connection?.provider)
+            assertEquals("room", session.connection?.roomId)
+            assertEquals(if (provider == RtcProvider.TRTC) "trtc-sig" else "token", session.connection?.token)
+            val (expectedUser, expectedBot) = when (provider) {
+                RtcProvider.AGORA -> "agora-user" to "agora-bot"
+                RtcProvider.VERTC -> "business-user" to "business-bot"
+                RtcProvider.TRTC -> "trtc-user" to "trtc-bot"
+            }
+            assertEquals(expectedUser, session.connection?.userId)
+            assertEquals(expectedBot, session.connection?.botName)
+            assertEquals(if (provider == RtcProvider.TRTC) "trtc-map-key" else null, session.connection?.privateMapKey)
+            assertEquals(if (provider == RtcProvider.TRTC) "business-user" else null, session.connection?.businessUserId)
+            val body = JSONObject(api.requests.single().body!!)
+            assertEquals(RealtimeModel.X2_1_FIX.id, body.getString("model"))
+            assertEquals(provider.id, body.getString("provider"))
+        }
+    }
+
+    @Test
+    public fun `TRTC credentials are accepted for server-selected providers and require a private map key`() = runTest {
+        val credentials = providerCredentials(RtcProvider.TRTC.id)
+        val sessionData = JSONObject().put("sessionUid", "session").put("modelExtra", credentials)
+        val api = RealtimeApiServiceStub(
+            ApiBehavior.Success(sessionData),
+            ApiBehavior.Success(sessionData),
+            ApiBehavior.Success(JSONObject()),
+        )
+        val service = RealtimeSessionService(api)
+        val model = RealtimeModel.X2_1_FIX
+        val session = service.createSession(model)
+
+        assertEquals(RtcProvider.TRTC, session.connection?.provider)
+        assertEquals("trtc-user", session.connection?.userId)
+        assertEquals("trtc-map-key", session.connection?.privateMapKey)
+        assertEquals(false, JSONObject(api.requests.single().body!!).has("provider"))
+
+        credentials.remove("private_map_key_with_string_room_id")
+        val error = expectXmaxError { service.createSession(model) }
+        assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
+        assertEquals("/session/session", api.requests.last().path)
+        assertEquals(ApiMethod.DELETE, api.requests.last().method)
+    }
+
+    @Test
+    public fun `missing or mismatched provider rejects and closes the allocated session`() = runTest {
+        val cases = listOf(
+            "agora" to "RTC provider mismatch: requested vertc, received agora",
+            "trtc" to "RTC provider mismatch: requested vertc, received trtc",
+            null to "Session is missing the requested RTC provider: vertc",
+        )
+        for ((returnedProvider, expectedError) in cases) {
+            val api = RealtimeApiServiceStub(
+                ApiBehavior.Success(
+                    JSONObject()
+                        .put("sessionUid", "allocated")
+                        .put("modelExtra", providerCredentials(returnedProvider)),
+                ),
+                ApiBehavior.Success(JSONObject()),
+            )
+
+            val error = expectXmaxError {
+                RealtimeSessionService(api, requestedProvider = RtcProvider.VERTC)
+                    .createSession(RealtimeModel.X2_1_FIX)
+            }
+
+            assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
+            assertEquals(expectedError, error.message)
+            assertEquals(listOf(ApiMethod.POST, ApiMethod.DELETE), api.requests.map { it.method })
+            assertEquals("/session/allocated", api.requests.last().path)
+        }
+    }
+
+    private fun providerCredentials(
+        provider: String?,
+    ): JSONObject = JSONObject()
+        .put("provider", provider)
+        .put("rtc_app_id", "rtc-app")
+        .put("room_id", "room")
+        .put("room_token", "token")
+        .put("user_id", "business-user")
+        .put("bot_name", "business-bot")
+        .apply {
+            if (provider == RtcProvider.AGORA.id) {
+                put("rtc_user_id", "agora-user")
+                put("rtc_bot_id", "agora-bot")
+            }
+            if (provider == RtcProvider.TRTC.id) {
+                remove("room_token")
+                put("rtc_app_id", "1600126360")
+                put("rtc_user_id", "trtc-user")
+                put("rtc_bot_id", "trtc-bot")
+                put("user_sig", "trtc-sig")
+                put("private_map_key_with_string_room_id", "trtc-map-key")
+            }
+        }
+
+    @Test
+    public fun `VeRTC credentials select the session provider and RTC business user`() = runTest {
+        for ((useSessionUser, botName) in listOf(false to "volc-bot", true to "volc-bot", true to null)) {
+            val credentials = JSONObject()
+                .put("room_id", "volc-room")
+                .put("room_token", "volc-token")
+                .put("rtc_app_id", "volc-app")
+                .put("bot_name", botName)
+            if (!useSessionUser) {
+                credentials.put("rtc_provider", "vertc")
+                credentials.put("user_id", "volc-user")
+            }
             val apiService = RealtimeApiServiceStub(
                 ApiBehavior.Success(
                     JSONObject()
-                        .put("sessionUid", "preview-session")
-                        .put("userUid", "preview-user")
-                        .put(
-                            "modelExtra",
-                            JSONObject()
-                                .put("room_id", "preview-room")
-                                .put("room_token", "preview-token")
-                                .put("rtc_app_id", "5588dfe2e7874bd08ea28f4968ec2d40")
-                                .put("rtc_user_id", "preview-user")
-                                .put("rtc_bot_id", "bot"),
-                        ),
+                        .put("sessionUid", "volc-session")
+                        .put("userUid", "session-user")
+                        .put("modelExtra", credentials),
                 ),
             )
-            val service = RealtimeSessionService(apiService)
 
-            service.createSession(model)
+            val session = RealtimeSessionService(apiService).createSession(RealtimeModel.X2_0)
 
-            val request = apiService.requests.single()
-            assertEquals(model.id, JSONObject(request.body!!).getString("model"))
+            assertEquals(
+                RealtimeSessionConnection(
+                    roomId = "volc-room",
+                    userId = if (useSessionUser) "session-user" else "volc-user",
+                    token = "volc-token",
+                    botName = botName,
+                    appId = "volc-app",
+                    provider = RtcProvider.VERTC,
+                ),
+                session.connection,
+            )
         }
     }
 

@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
@@ -128,14 +129,20 @@ internal class RtcManager(
     )
 
     /**
-     * Initializes the RTC engine without acquiring another lease on repeated calls.
+     * Initializes the RTC engine for the current session.
+     *
+     * @param provider The session's RTC provider.
+     * @param appId The provider application ID.
      */
-    override suspend fun initialize() {
+    override suspend fun initialize(
+        provider: RtcProvider,
+        appId: String,
+    ) {
         lifecycleMutex.withLock {
             if (synchronized(stateLock) { engineLease != null }) return
 
             val lease = try {
-                engineManager.acquire()
+                engineManager.acquire(provider, appId)
             } catch (
                 error: CancellationException,
             ) {
@@ -1495,13 +1502,11 @@ internal class RtcManager(
      * @return The normalized join configuration with valid required identifiers.
      */
     private fun RoomJoinConfiguration.normalized(): RoomJoinConfiguration {
-        val roomId = roomId.trim().requireValue("RTC room ID")
-        val userId = userId.trim().requireValue("RTC user ID")
-        val token = token.trim().requireValue("RTC room token")
-        return RoomJoinConfiguration(
-            roomId,
-            userId,
-            token,
+        return copy(
+            roomId = roomId.trim().requireValue("RTC room ID"),
+            userId = userId.trim().requireValue("RTC user ID"),
+            token = token.trim().requireValue("RTC room token"),
+            appId = appId.trim().requireValue("RTC App ID"),
         )
     }
 

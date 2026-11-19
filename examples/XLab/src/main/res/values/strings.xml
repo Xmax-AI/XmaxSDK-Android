@@ -62,6 +62,8 @@
     <string name="feed_os">MIN OS</string>
     <string name="feed_latest_model">LATEST MODEL</string>
     <string name="feed_model_title">Choose your model</string>
+    <string name="feed_rtc_provider">RTC · %1$s</string>
+    <string name="feed_rtc_provider_auto">Auto</string>
     <string name="feed_credits">Credits</string>
     <string name="feed_credits_unavailable">Unavailable</string>
     <string name="feed_credits_refresh_failed">Could not refresh credits.</string>

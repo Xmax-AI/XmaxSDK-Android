@@ -212,6 +212,63 @@ dependencies {
 }
 ```
 
+### Volcengine RTC
+
+When using an XmaxSDK version that supports `RealtimeModel.X2_0`, add the following repositories
+in `settings.gradle.kts` for sessions routed to Volcengine RTC.
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        maven("https://artifact.bytedance.com/repository/Volcengine/") {
+            content { includeModule("com.volcengine", "VolcEngineRTC") }
+        }
+        maven("https://developer.huawei.com/repo/") {
+            content { includeModule("com.huawei.multimedia", "audiokit") }
+        }
+    }
+}
+```
+
+Set `android.enableJetifier=true` in `gradle.properties` and add Volcengine RTC to the app module.
+
+```kotlin
+dependencies {
+    implementation("com.volcengine:VolcEngineRTC:3.60.106.400")
+}
+```
+
+Select a provider when creating the realtime manager.
+
+```kotlin
+val realtime = client.createRealtimeManager(
+    RealtimeConfiguration(model = RealtimeModel.X2_1, provider = RtcProvider.VERTC)
+)
+```
+
+Use `RtcProvider.AGORA` for Agora, or omit `provider` for server selection. A session must
+confirm the selected provider before joining. `RealtimeModel.X2_1_FIX` uses the development
+realtime endpoint.
+
+Enable RTS Advanced on the Volcengine application that serves the session for generation messages
+larger than 1 KiB. See the
+[Volcengine Android API reference](https://docs.volcengine.com/docs/real-time-communication/rtc-android-api-details?lang=en).
+
+### Tencent RTC
+
+Add Tencent RTC from Maven Central to the app module for sessions routed to TRTC.
+
+```kotlin
+dependencies {
+    implementation("com.tencent.liteav:LiteAVSDK_TRTC:13.5.0.20670")
+}
+```
+
+Pass `provider = RtcProvider.TRTC` in `RealtimeConfiguration` when the session service accepts
+explicit TRTC selection. For server selection, omit `provider`. The session must supply its TRTC
+login user, UserSig, and authorization key for a string room ID. Camera and microphone capture
+remain managed by XmaxSDK. TRTC uses its supported resolution presets for uplink encoding.
+
 <br>
 
 ## Quick Start

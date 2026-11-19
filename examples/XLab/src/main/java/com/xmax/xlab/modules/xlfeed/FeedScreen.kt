@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.xmax.sdk.RealtimeModel
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.XmaxSdk
 import ai.xmax.sdk.XmaxClient
 import ai.xmax.sdk.XmaxConfiguration
@@ -197,11 +198,13 @@ internal fun FeedScreen(
     apiKey: String,
     language: XLabLanguage,
     selectedModel: RealtimeModel,
+    selectedProvider: RtcProvider?,
     scrollState: ScrollState,
     isVisible: Boolean = true,
     onApiKeyChange: (String) -> Unit,
     onLanguageChange: (XLabLanguage) -> Unit,
     onModelChange: (RealtimeModel) -> Unit,
+    onProviderChange: (RtcProvider?) -> Unit,
     onAction: (XLabFeedAction) -> Unit,
 ) {
     val key = apiKey.trim()
@@ -280,8 +283,10 @@ internal fun FeedScreen(
                     creditBalance = creditBalance,
                     language = language,
                     selectedModel = selectedModel,
+                    selectedProvider = selectedProvider,
                     onApiKeyChange = onApiKeyChange,
                     onModelChange = onModelChange,
+                    onProviderChange = onProviderChange,
                     onApiKeyLinkClick = { onAction(XLabFeedAction.API_KEYS) },
                     modifier = Modifier.padding(top = 14.dp),
                 )
@@ -629,8 +634,10 @@ private fun ModelRegistryCard(
     creditBalance: CreditBalanceState,
     language: XLabLanguage,
     selectedModel: RealtimeModel,
+    selectedProvider: RtcProvider?,
     onApiKeyChange: (String) -> Unit,
     onModelChange: (RealtimeModel) -> Unit,
+    onProviderChange: (RtcProvider?) -> Unit,
     onApiKeyLinkClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -732,6 +739,53 @@ private fun ModelRegistryCard(
                 onClick = { onModelChange(model) },
                 modifier = if (index == 0) Modifier else Modifier.padding(top = 4.dp),
             )
+        }
+        RtcProviderMenu(
+            language = language,
+            selectedProvider = selectedProvider,
+            onProviderChange = onProviderChange,
+        )
+    }
+}
+
+@Composable
+private fun RtcProviderMenu(
+    language: XLabLanguage,
+    selectedProvider: RtcProvider?,
+    onProviderChange: (RtcProvider?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val autoLabel = xLabStringResource(R.string.feed_rtc_provider_auto, language)
+    fun label(provider: RtcProvider?): String = when (provider) {
+        null -> autoLabel
+        RtcProvider.AGORA -> "Agora"
+        RtcProvider.VERTC -> "VeRTC"
+        RtcProvider.TRTC -> "TRTC"
+    }
+
+    Box(modifier = Modifier.padding(top = 8.dp)) {
+        Text(
+            text = xLabStringResource(R.string.feed_rtc_provider, language, label(selectedProvider)),
+            modifier = Modifier
+                .clickable { expanded = true }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            color = Mint,
+            fontSize = 12.sp,
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = Color(0xFF1C1C1E),
+        ) {
+            (listOf(null) + RtcProvider.entries).forEach { provider ->
+                DropdownMenuItem(
+                    text = { Text(label(provider), color = Color.White) },
+                    onClick = {
+                        onProviderChange(provider)
+                        expanded = false
+                    },
+                )
+            }
         }
     }
 }

@@ -13,7 +13,7 @@ package ai.xmax.sdk.media.video
 
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.VideoRotation
-import ai.xmax.sdk.foundation.rtc.RtcVideoConverter
+import ai.xmax.sdk.foundation.rtc.agora.AgoraRtcVideoConverter
 import java.nio.ByteBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -47,7 +47,7 @@ public class Yuv420VideoFrameConverterTest {
         val output = frame.planes.first().backingBytes()
         assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 20, 21), output)
         frame.planes.forEach { assertSame(output, it.backingBytes()) }
-        assertSame(output, RtcVideoConverter.convertFrame(frame).buf)
+        assertSame(output, AgoraRtcVideoConverter.convertFrame(frame).buf)
     }
 
     @Test

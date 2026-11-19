@@ -29,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import ai.xmax.sdk.foundation.rtc.RtcEngineManager
+import ai.xmax.sdk.RtcProvider
 import org.json.JSONObject
 
 /**
@@ -37,11 +38,13 @@ import org.json.JSONObject
  * @property apiService The server API client.
  * @property heartbeatSleeper The suspending heartbeat interval controller; defaults to `RealtimeHeartbeatSleeper.live`.
  * @property heartbeatScope The scope running session heartbeats.
+ * @property requestedProvider The RTC provider requested for new sessions, or null for service selection.
  */
 internal class RealtimeSessionService(
     private val apiService: ApiServicing,
     private val heartbeatSleeper: RealtimeHeartbeatSleeper = RealtimeHeartbeatSleeper.live,
     private val heartbeatScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val requestedProvider: RtcProvider? = null,
 ) : RealtimeSessionServicing {
 
     /**
@@ -68,18 +71,19 @@ internal class RealtimeSessionService(
     override suspend fun createSession(
         model: RealtimeModel,
     ): RealtimeSession {
+        val body = JSONObject().put("model", model.id)
+        requestedProvider?.let { body.put("provider", it.id) }
         val payload = apiService.post(
             path = "/session",
-            body = JSONObject().put(
-                "model",
-                model.id,
-            ),
+            body = body,
         )
 
         try {
             return makeSession(
                 payload,
                 requiresConnection = true,
+                expectedProvider = requestedProvider,
+                defaultProvider = RtcProvider.VERTC.takeIf { model == RealtimeModel.X2_0 },
             ).also(::ensureSessionActive)
         } catch (
             error: Throwable,
@@ -103,11 +107,14 @@ internal class RealtimeSessionService(
      * Sends an immediate first heartbeat, then repeats periodically, replacing the previous task.
      *
      * @param sessionId The server session identifier.
+     * @param firstHeartbeatGraceSeconds The grace period sent with the first heartbeat, in seconds.
+     * @param onRenewed Receives the session snapshot when a heartbeat succeeds.
      * @param onFailure Receives the session identifier and error when renewal fails.
      */
     override fun startHeartbeat(
         sessionId: String,
         firstHeartbeatGraceSeconds: Int,
+        onRenewed: (RealtimeSession) -> Unit,
         onFailure: RealtimeSessionHeartbeatFailureHandler,
     ) {
         synchronized(heartbeatLock) {
@@ -119,6 +126,7 @@ internal class RealtimeSessionService(
                         version = version,
                         sessionId = sessionId,
                         firstHeartbeatGraceSeconds = firstHeartbeatGraceSeconds,
+                        onRenewed = onRenewed,
                         onFailure = onFailure,
                     ),
                 )
@@ -172,6 +180,7 @@ internal class RealtimeSessionService(
                 if (!isCurrent(context.version)) return
 
                 ensureSessionActive(session)
+                context.onRenewed(session)
             } catch (
                 error: CancellationException,
             ) {
@@ -238,18 +247,27 @@ internal class RealtimeSessionService(
      *
      * @param payload The server business JSON to decode.
      * @param requiresConnection Whether complete RTC connection details are required.
+     * @param expectedProvider The selected provider to validate against the creation response.
+     * @param defaultProvider The model's provider for legacy credentials without a provider or bot.
      * @return The server session identifier, state, and available RTC connection details.
      */
     private fun makeSession(
         payload: JSONObject,
         requiresConnection: Boolean,
+        expectedProvider: RtcProvider? = null,
+        defaultProvider: RtcProvider? = null,
     ): RealtimeSession {
         val sessionId = payload.nonEmptyString("sessionUid") ?: throw XmaxError(
             code = XmaxErrorCode.SESSION_ERROR,
             message = "Invalid session response",
         )
         val userId = payload.nonEmptyString("userUid")
-        val connection = makeConnection(payload.opt("modelExtra"))
+        val connection = makeConnection(
+            payload.opt("modelExtra"),
+            userId,
+            expectedProvider,
+            defaultProvider,
+        )
         if (requiresConnection && connection == null) {
             throw XmaxError(
                 code = XmaxErrorCode.SESSION_ERROR,
@@ -271,10 +289,17 @@ internal class RealtimeSessionService(
      * Parses RTC join configuration from model extension data.
      *
      * @param modelExtra The model extension containing RTC join details.
+     * @param sessionUserId The fallback VeRTC user identifier from the session.
+     * @param expectedProvider The selected provider to validate against the returned provider.
+     * @param defaultProvider The model's provider for legacy credentials without a provider or bot.
      * @return Complete RTC connection details, or null when extension fields are unavailable.
+     * @throws XmaxError If the response cannot confirm the requested provider.
      */
     private fun makeConnection(
         modelExtra: Any?,
+        sessionUserId: String?,
+        expectedProvider: RtcProvider?,
+        defaultProvider: RtcProvider?,
     ): RealtimeSessionConnection? {
         val payload = when (modelExtra) {
             is JSONObject -> modelExtra
@@ -288,18 +313,72 @@ internal class RealtimeSessionService(
             else -> return null
         }
 
+        val hasProvider = payload.has("provider")
+        val providerId = if (hasProvider || expectedProvider != null) {
+            payload.nonEmptyString("provider")
+        } else {
+            payload.nonEmptyString("rtc_provider")
+        }
+        if (expectedProvider != null && !expectedProvider.id.equals(providerId, ignoreCase = true)) {
+            throw XmaxError(
+                code = XmaxErrorCode.SESSION_ERROR,
+                message = if (providerId == null) {
+                    "Session is missing the requested RTC provider: ${expectedProvider.id}"
+                } else {
+                    "RTC provider mismatch: requested ${expectedProvider.id}, received $providerId"
+                },
+            )
+        }
+        if (hasProvider && providerId == null) return null
+
         val roomId = payload.nonEmptyString("room_id") ?: return null
-        val token = payload.nonEmptyString("room_token") ?: return null
-        val userId = payload.nonEmptyString("rtc_user_id") ?: return null
-        val appId = payload.nonEmptyString("rtc_app_id") ?: return null
-        if (appId != RtcEngineManager.DEFAULT_APP_ID) return null
+        val appId = payload.nonEmptyString("rtc_app_id") ?: if (RtcProvider.TRTC.id.equals(providerId, ignoreCase = true)) {
+            (payload.opt("rtc_app_id") as? Int)?.toString() ?: return null
+        } else {
+            return null
+        }
+        val provider = expectedProvider ?: when {
+            providerId != null -> RtcProvider.entries.firstOrNull {
+                it.id.equals(providerId, ignoreCase = true)
+            } ?: return null
+            appId == RtcEngineManager.DEFAULT_APP_ID -> RtcProvider.AGORA
+            payload.has("rtc_user_id") || payload.has("rtc_bot_id") -> return null
+            payload.nonEmptyString("bot_name") != null || payload.nonEmptyString("user_id") != null ->
+                RtcProvider.VERTC
+            else -> defaultProvider ?: return null
+        }
+
+        val token = payload.nonEmptyString(if (provider == RtcProvider.TRTC) "user_sig" else "room_token")
+            ?: return null
+        val privateMapKey = if (provider == RtcProvider.TRTC) {
+            if (appId.toIntOrNull()?.let { it > 0 } != true) return null
+            payload.nonEmptyString("private_map_key_with_string_room_id") ?: return null
+        } else {
+            null
+        }
+        val userId = when (provider) {
+            RtcProvider.AGORA, RtcProvider.TRTC -> payload.nonEmptyString("rtc_user_id")
+            RtcProvider.VERTC -> payload.nonEmptyString("user_id") ?: sessionUserId
+        } ?: return null
+        val botName = when (provider) {
+            RtcProvider.AGORA -> payload.nonEmptyString("rtc_bot_id") ?: return null
+            RtcProvider.VERTC -> payload.nonEmptyString("bot_name")
+            RtcProvider.TRTC -> payload.nonEmptyString("rtc_bot_id") ?: payload.nonEmptyString("bot_name")
+        }
 
         return RealtimeSessionConnection(
             roomId = roomId,
             userId = userId,
             token = token,
-            botName = payload.nonEmptyString("rtc_bot_id") ?: return null,
+            botName = botName,
             appId = appId,
+            provider = provider,
+            privateMapKey = privateMapKey,
+            businessUserId = if (provider == RtcProvider.TRTC) {
+                payload.nonEmptyString("user_id") ?: sessionUserId
+            } else {
+                null
+            },
         )
     }
 
@@ -339,17 +418,19 @@ internal class RealtimeSessionService(
         )
 
     /**
-     * The session identifier, revision, and failure callback for one heartbeat lifecycle.
+     * The session identifier, revision, and callbacks for one heartbeat lifecycle.
      *
      * @property version The revision identifying the owning task or callback.
      * @property sessionId The server session identifier.
      * @property firstHeartbeatGraceSeconds The grace period sent with the first heartbeat, in seconds.
+     * @property onRenewed The callback receiving the renewed session snapshot.
      * @property onFailure The callback receiving a session identifier and renewal failure.
      */
     private data class HeartbeatContext(
         val version: Long,
         val sessionId: String,
         val firstHeartbeatGraceSeconds: Int,
+        val onRenewed: (RealtimeSession) -> Unit,
         val onFailure: RealtimeSessionHeartbeatFailureHandler,
     )
 

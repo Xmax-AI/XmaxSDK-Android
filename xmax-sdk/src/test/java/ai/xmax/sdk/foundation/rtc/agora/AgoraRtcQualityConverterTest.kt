@@ -1,5 +1,5 @@
 //
-//  RtcQualityConverterTest.kt
+//  AgoraRtcQualityConverterTest.kt
 //  XmaxSDK
 //  Repo: https://github.com/Xmax-AI/XmaxSDK-Android
 //
@@ -9,17 +9,18 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.RtcQualityLevel
 import io.agora.rtc2.IRtcEngineEventHandler.LocalVideoStats
 import io.agora.rtc2.IRtcEngineEventHandler.RemoteVideoStats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class RtcQualityConverterTest {
+class AgoraRtcQualityConverterTest {
     @Test fun `video statistics use measured native units and keep zero rates`() {
-        val local = RtcQualityConverter.uplinkVideoStatistics(LocalVideoStats().apply {
+        val local = AgoraRtcQualityConverter.uplinkVideoStatistics(LocalVideoStats().apply {
             encodedFrameWidth = 1024
             encodedFrameHeight = 1920
             captureFrameRate = 30
@@ -36,7 +37,7 @@ class RtcQualityConverterTest {
         assertEquals(6293, local.bitrateKbps)
         assertEquals(2, local.packetLossPercent)
 
-        val remote = RtcQualityConverter.downlinkVideoStatistics("bot", RemoteVideoStats().apply {
+        val remote = AgoraRtcQualityConverter.downlinkVideoStatistics("bot", RemoteVideoStats().apply {
             width = 1920
             height = 1024
             decoderOutputFrameRate = 26
@@ -56,7 +57,7 @@ class RtcQualityConverterTest {
     }
 
     @Test fun `invalid native statistics are unavailable rather than plausible numbers`() {
-        val local = RtcQualityConverter.uplinkVideoStatistics(LocalVideoStats().apply {
+        val local = AgoraRtcQualityConverter.uplinkVideoStatistics(LocalVideoStats().apply {
             encodedFrameWidth = 0
             encodedFrameHeight = -1
             captureFrameRate = -1
@@ -72,7 +73,7 @@ class RtcQualityConverterTest {
         assertNull(local.sendFrameRate)
         assertNull(local.bitrateKbps)
         assertNull(local.packetLossPercent)
-        val remote = RtcQualityConverter.downlinkVideoStatistics("bot", RemoteVideoStats().apply {
+        val remote = AgoraRtcQualityConverter.downlinkVideoStatistics("bot", RemoteVideoStats().apply {
             decoderOutputFrameRate = -1
             rendererOutputFrameRate = -1
             packetLossRate = -1
@@ -88,9 +89,9 @@ class RtcQualityConverterTest {
         listOf(RtcQualityLevel.UNKNOWN, RtcQualityLevel.EXCELLENT, RtcQualityLevel.GOOD,
             RtcQualityLevel.POOR, RtcQualityLevel.BAD, RtcQualityLevel.VERY_BAD,
             RtcQualityLevel.DOWN).forEachIndexed { value, expected ->
-            assertEquals(expected, RtcQualityConverter.convertLevel(value))
+            assertEquals(expected, AgoraRtcQualityConverter.convertLevel(value))
         }
-        assertEquals(RtcQualityLevel.UNKNOWN, RtcQualityConverter.convertLevel(8))
-        assertEquals(RtcQualityLevel.UNKNOWN, RtcQualityConverter.convertLevel(99))
+        assertEquals(RtcQualityLevel.UNKNOWN, AgoraRtcQualityConverter.convertLevel(8))
+        assertEquals(RtcQualityLevel.UNKNOWN, AgoraRtcQualityConverter.convertLevel(99))
     }
 }

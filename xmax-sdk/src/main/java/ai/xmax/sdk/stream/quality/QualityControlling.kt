@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream.quality
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.RealtimeNetworkQualityListener
 import ai.xmax.sdk.RealtimeNetworkQuality
 import ai.xmax.sdk.UplinkVideoStatisticsListener
@@ -27,6 +28,13 @@ internal interface QualityControlling {
      * The current connection quality configuration, or null before preparation or after reset.
      */
     val qualityConfiguration: QualityConfiguration?
+
+    /**
+     * Selects the RTC provider for quality history.
+     *
+     * @param provider The provider for the current session.
+     */
+    fun setRtcProvider(provider: RtcProvider) = Unit
 
     /**
      * Prepares initial transport quality from the media baseline and model history.

@@ -11,10 +11,16 @@
 
 package ai.xmax.sdk.render
 
+import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
+import ai.xmax.sdk.foundation.rtc.RtcManaging
+import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.stream.room.RtcManagingStub
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -28,6 +34,37 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RenderControllerTest {
+    @Test
+    fun `stopping can release a native sink while its last frame callback finishes`() = runTest {
+        val rtc = RtcManagingStub()
+        val decoderThread = Executors.newSingleThreadExecutor()
+        val platform = object : RtcManaging by rtc {
+            override fun setRemoteVideoFrameListener(stream: RemoteStream, listener: RtcRemoteVideoSink?) {
+                if (listener == null) {
+                    val previous = checkNotNull(rtc.captureRemoteVideoSink(stream))
+                    decoderThread.submit {
+                        previous.onFrame(object : RtcRemoteVideoFrame {
+                            override val width = 704
+                            override val height = 1280
+                            override fun copy(): RealtimeVideoFrame = error("The expired frame must be discarded")
+                        })
+                    }.get(2, TimeUnit.SECONDS)
+                }
+                rtc.setRemoteVideoFrameListener(stream, listener)
+            }
+        }
+        val controller = RenderController(platform, renderDispatcher = StandardTestDispatcher(testScheduler))
+        val stream = RemoteStream("room-id", "bot-id")
+
+        try {
+            controller.setRemoteStream(stream)
+            controller.setRemoteStream(null)
+            assertNull(rtc.captureRemoteVideoSink(stream))
+        } finally {
+            decoderThread.shutdownNow()
+        }
+    }
+
     @Test
     fun `PCM output follows listener and generation lifetime without requiring a view`() = runTest {
         val rtc = RtcManagingStub()

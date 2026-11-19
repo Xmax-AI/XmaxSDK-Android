@@ -8,13 +8,25 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.foundation.rtc.RemoteStream
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcAudioConverter
+import ai.xmax.sdk.foundation.rtc.RtcEventListener
+import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
+import ai.xmax.sdk.foundation.rtc.RtcPlatform
+import ai.xmax.sdk.foundation.rtc.RtcQualityListener
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
+import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
+import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.RtcStatsLogger
+import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import ai.xmax.sdk.stream.room.RoomMessageCodec
 import kotlinx.coroutines.Deferred
 import android.content.Context
@@ -84,6 +96,11 @@ private class AgoraRtcPlatform(
 ) : RtcPlatform {
 
     /**
+     * Releases the Agora engine.
+     */
+    override fun destroyEngine() = destroyAgoraRtcEngine()
+
+    /**
      * The RTC event listener.
      */
     private val listener = AtomicReference<RtcEventListener?>()
@@ -149,7 +166,7 @@ private class AgoraRtcPlatform(
             )
             checkRtc(
                 engine.registerAudioFrameObserver(
-                    RtcRemoteAudioSink { channelId, uid ->
+                    AgoraRtcRemoteAudioSink { channelId, uid ->
                         val room = activeRoom.get()?.takeIf { !it.closed && it.roomId == channelId }
                         room?.let { audioSinks[it.userId(uid)] }
                     },
@@ -300,7 +317,7 @@ private class AgoraRtcPlatform(
     override fun configureVideoEncoding(
         configuration: VideoEncodingConfiguration,
     ): Int {
-        val encoderConfiguration = RtcVideoConverter.makeEncoderConfiguration(configuration)
+        val encoderConfiguration = AgoraRtcVideoConverter.makeEncoderConfiguration(configuration)
         val connection = if (externalVideo) activeRoom.get()?.videoEncodingConnection() else null
         val result = if (connection != null) {
             engine.setVideoEncoderConfigurationEx(
@@ -334,7 +351,7 @@ private class AgoraRtcPlatform(
         seiData: ByteArray?,
     ) {
         // Submit without per-frame SEI; rejection of an individual frame does not terminate the source.
-        engine.pushExternalVideoFrame(RtcVideoConverter.convertFrame(frame))
+        engine.pushExternalVideoFrame(AgoraRtcVideoConverter.convertFrame(frame))
     }
 
     /**
@@ -424,7 +441,7 @@ private class AgoraRtcPlatform(
     ): Int {
         val room = requireNotNull(activeRoom.get())
         return engine.setupRemoteVideoEx(
-            RtcVideoConverter.makeCanvas(
+            AgoraRtcVideoConverter.makeCanvas(
                 view,
                 contentMode,
                 room.uid(userId),
@@ -444,7 +461,7 @@ private class AgoraRtcPlatform(
     ): Int {
         val room = activeRoom.get() ?: return 0
         return engine.setupRemoteVideoEx(
-            RtcVideoConverter.makeCanvas(
+            AgoraRtcVideoConverter.makeCanvas(
                 null,
                 VideoContentMode.FILL,
                 room.uid(userId),
@@ -974,8 +991,8 @@ private class AgoraRtcPlatform(
                 rxQuality: Int,
             ) {
                 if (isCurrent() && uid == 0) qualityListener.get()?.onNetworkQuality(
-                    RtcQualityConverter.convertLevel(txQuality),
-                    RtcQualityConverter.convertLevel(rxQuality),
+                    AgoraRtcQualityConverter.convertLevel(txQuality),
+                    AgoraRtcQualityConverter.convertLevel(rxQuality),
                 )
             }
 
@@ -991,7 +1008,7 @@ private class AgoraRtcPlatform(
             ) {
                 if (!isCurrent()) return
 
-            val statistics = RtcQualityConverter.uplinkVideoStatistics(stats)
+            val statistics = AgoraRtcQualityConverter.uplinkVideoStatistics(stats)
             RtcStatsLogger.logUplinkVideoStatistics(statistics)
             qualityListener.get()?.onUplinkVideoStatistics(statistics)
                 qualityListener.get()?.onPerformanceAlarm(
@@ -1013,7 +1030,7 @@ private class AgoraRtcPlatform(
                 if (!isCurrent()) return
 
                 val account = accounts[stats.uid] ?: return
-            val statistics = RtcQualityConverter.downlinkVideoStatistics(
+            val statistics = AgoraRtcQualityConverter.downlinkVideoStatistics(
                 account,
                 stats,
             )

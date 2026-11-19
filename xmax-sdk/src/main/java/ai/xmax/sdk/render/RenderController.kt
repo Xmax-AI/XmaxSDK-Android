@@ -71,7 +71,12 @@ internal class RenderController(
     private val operationLock = ReentrantLock()
 
     /**
-     * The active result stream and its rendering state.
+     * Protects frame dimensions and their generation and track identities independently of native RTC operations.
+     */
+    private val frameMetadataLock = Any()
+
+    /**
+     * The active result stream and its rendering state. Replacements take both locks.
      */
     private var generation: RemoteGeneration? = null
 
@@ -86,7 +91,7 @@ internal class RenderController(
     private var remoteContentMode = VideoContentMode.FILL
 
     /**
-     * The active downlink video track.
+     * The active downlink video track, protected by the frame metadata lock.
      */
     private var remoteTrack: RealtimeVideoTrack? = null
 
@@ -125,7 +130,7 @@ internal class RenderController(
     ) = operationLock.withLock {
         val previous = generation
         val next = stream?.let(::RemoteGeneration)
-        generation = next
+        synchronized(frameMetadataLock) { generation = next }
         frameDispatcher.setGeneration(next)
         previous?.ready?.cancel(CancellationException("Remote generation was replaced"))
         remoteView?.get()?.invalidateVideoPresentation()
@@ -189,12 +194,12 @@ internal class RenderController(
                         override fun onFrame(
                             frame: RtcRemoteVideoFrame,
                         ) {
-                            operationLock.withLock {
-                                if (generation === next) updateDisplayedFormat(
-                                    frame.displayWidth,
-                                    frame.displayHeight,
-                                )
-                            }
+                            // Native sink removal can wait for this callback while holding operationLock.
+                            updateDisplayedFormat(
+                                next,
+                                frame.displayWidth,
+                                frame.displayHeight,
+                            )
                             frameDispatcher.dispatch(
                                 next,
                                 frame,
@@ -246,7 +251,9 @@ internal class RenderController(
         resolvedMediaSize: IntSize,
         interactionListener: (InteractionFrame) -> Unit,
     ) {
-        operationLock.withLock { remoteTrack = track }
+        operationLock.withLock {
+            synchronized(frameMetadataLock) { remoteTrack = track }
+        }
         VideoRenderRegistry.register(
             track,
             VideoRenderBinding(
@@ -306,7 +313,7 @@ internal class RenderController(
             } finally {
                 remoteView = null
                 remoteContentMode = VideoContentMode.FILL
-                remoteTrack = null
+                synchronized(frameMetadataLock) { remoteTrack = null }
             }
         }
     }
@@ -363,6 +370,7 @@ internal class RenderController(
 
         try {
             updateDisplayedFormat(
+                current,
                 width,
                 height,
             )
@@ -405,16 +413,18 @@ internal class RenderController(
     }
 
     /**
-     * Updates remote track metadata from actual received dimensions.
+     * Updates the current track's dimensions from an active generation's frame.
      *
+     * @param current The generation that owns the frame.
      * @param width The frame width, in pixels.
      * @param height The frame height, in pixels.
      */
     private fun updateDisplayedFormat(
+        current: RemoteGeneration,
         width: Int,
         height: Int,
-    ) {
-        if (width <= 0 || height <= 0) return
+    ) = synchronized(frameMetadataLock) {
+        if (generation !== current || width <= 0 || height <= 0) return
 
         val track = remoteTrack ?: return
         val previous = track.videoFormat ?: return

@@ -16,7 +16,6 @@ import ai.xmax.sdk.RealtimeMediaStream
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.media.MediaSourceControlling
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
@@ -26,11 +25,9 @@ import android.net.Uri
 /**
  * Coordinates video file playback, external RTC media, and preview.
  *
- * @property rtcManager The manager for RTC capture, publication, subscription, and rendering.
  * @property mediaSourceController The component resolving media input and driving frame output.
  */
 internal class VideoController(
-    private val rtcManager: RtcManaging,
     private val mediaSourceController: MediaSourceControlling,
 ) {
 
@@ -76,7 +73,6 @@ internal class VideoController(
         }
 
         var track: RealtimeVideoTrack? = null
-        var externalAudioStarted = false
 
         try {
             val configuration = mediaSourceController.prepare(uri)
@@ -85,12 +81,6 @@ internal class VideoController(
                 videoFormat = configuration.videoFormat,
             )
             track = localTrack
-            rtcManager.useExternalVideoSource()
-            if (configuration.hasAudio) {
-                rtcManager.startExternalAudioSource()
-                externalAudioStarted = true
-            }
-
             VideoRenderRegistry.register(
                 localTrack,
                 VideoRenderBinding(
@@ -111,7 +101,6 @@ internal class VideoController(
             cleanupAfterFailure(
                 error,
                 { mediaSourceController.stop() },
-                { if (externalAudioStarted) rtcManager.stopExternalAudioSource() },
                 { track?.let(VideoRenderRegistry::unregister) },
             )
             throw XmaxError.from(error)
@@ -146,18 +135,14 @@ internal class VideoController(
      * Other input sources are unaffected.
      */
     suspend fun stopLocalVideoStream() {
-        val state = synchronized(stateLock) {
-            val track = activeTrack
-            val hasAudio = track != null && mediaSourceController.hasAudio
-            activeTrack = null
-            track to hasAudio
+        val track = synchronized(stateLock) {
+            activeTrack.also { activeTrack = null }
         }
 
         cleanupResources(
             { mediaSourceController.stop() },
-            { if (state.second) rtcManager.stopExternalAudioSource() },
-            { state.first?.let { VideoRenderRegistry.binding(it)?.detach() } },
-            { state.first?.let(VideoRenderRegistry::unregister) },
+            { track?.let { VideoRenderRegistry.binding(it)?.detach() } },
+            { track?.let(VideoRenderRegistry::unregister) },
         )
     }
 

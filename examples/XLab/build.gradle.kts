@@ -71,6 +71,8 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
 
     implementation(project(":xmax-sdk"))
+    implementation("com.volcengine:VolcEngineRTC:${providers.gradleProperty("VERTC_VERSION").get()}")
+    implementation("com.tencent.liteav:LiteAVSDK_TRTC:${providers.gradleProperty("TRTC_VERSION").get()}")
     implementation(project(":xmax-media3"))
     implementation(composeBom)
     androidTestImplementation(composeBom)

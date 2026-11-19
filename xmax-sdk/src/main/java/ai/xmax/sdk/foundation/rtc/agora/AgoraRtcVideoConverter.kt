@@ -1,5 +1,5 @@
 //
-//  RtcVideoConverter.kt
+//  AgoraRtcVideoConverter.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -8,11 +8,13 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
+import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
+import ai.xmax.sdk.foundation.rtc.contiguousI420Bytes
 import android.view.View
 import io.agora.rtc2.Constants
 import io.agora.rtc2.video.AgoraVideoFrame
@@ -24,7 +26,7 @@ import io.agora.rtc2.video.VideoEncoderConfiguration
  *
  * Output buffers support synchronous submission only.
  */
-internal object RtcVideoConverter {
+internal object AgoraRtcVideoConverter {
 
     /**
      * Creates an RTC video canvas for a view, user, and scaling mode.
@@ -94,35 +96,6 @@ internal object RtcVideoConverter {
             rotation = frame.rotation.degrees
             timeStamp = frame.timestampUs / 1_000L
             metadataBuffer = seiData
-        }
-    }
-
-    /**
-     * Returns the shared array when all three I420 planes already match Agora's packed layout.
-     *
-     * @param frame The frame with its plane count validated.
-     * @return The shared array, or null if the frame needs packing.
-     */
-    private fun contiguousI420Bytes(
-        frame: VideoFrame,
-    ): ByteArray? {
-        val (width, height, pixelFormat) = frame.format
-        if (pixelFormat != VideoPixelFormat.I420 || width % 2 != 0 || height % 2 != 0) return null
-
-        val (y, u, v) = frame.planes
-        val bytes = y.backingBytes()
-        val yLength = width.toLong() * height
-        val chromaLength = yLength / 4
-        if (yLength + 2 * chromaLength != bytes.size.toLong()) return null
-
-        val uOffset = yLength.toInt()
-        val vOffset = uOffset + chromaLength.toInt()
-        return bytes.takeIf {
-            y.byteOffset == 0 && u.byteOffset == uOffset && v.byteOffset == vOffset &&
-                y.byteLength == uOffset && u.byteLength == vOffset - uOffset &&
-                v.byteLength == bytes.size - vOffset &&
-                y.stride == width && u.stride == width / 2 && v.stride == width / 2 &&
-                u.backingBytes() === bytes && v.backingBytes() === bytes
         }
     }
 

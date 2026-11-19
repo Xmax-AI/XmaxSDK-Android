@@ -14,6 +14,7 @@ import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.media.interaction.InteractionControlling
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.service.realtime.RealtimeSession
+import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.service.realtime.RealtimeSessionServicing
 import ai.xmax.sdk.stream.StreamControlling
 import ai.xmax.sdk.stream.StreamID
@@ -342,6 +343,7 @@ internal class XmaxRealtimeConnectionManager(
      * @param includeLocalAudio Whether to publish local audio alongside video.
      * @param publishLocalMedia Whether to publish local media; false for server-read network video, true by
      * default.
+     * @param beforeJoin Prepares provider-specific resources before joining RTC.
      * @param isCurrent Checks whether this operation still owns the result.
      * @param onHeartbeatFailure Receives the session identifier and error when renewal fails.
      */
@@ -350,6 +352,7 @@ internal class XmaxRealtimeConnectionManager(
         videoFormat: RealtimeVideoFormat,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean = true,
+        beforeJoin: suspend (RealtimeSessionConnection) -> Unit = {},
         isCurrent: () -> Boolean,
         onHeartbeatFailure: suspend (String, XmaxError) -> Unit,
     ): RealtimeMediaStream = operationMutex.withLock {
@@ -373,6 +376,8 @@ internal class XmaxRealtimeConnectionManager(
                 "Session does not contain complete RTC join information",
             )
 
+            beforeJoin(connection)
+            ensureCurrent(isCurrent)
             streamController.connect(
                 connection,
                 includeLocalAudio,
@@ -459,9 +464,33 @@ internal class XmaxRealtimeConnectionManager(
             heartbeatStarted = true
 
             sessionService.startHeartbeat(
-                sessionId,
-                graceSeconds,
-                onFailure,
+                sessionId = sessionId,
+                firstHeartbeatGraceSeconds = graceSeconds,
+                onRenewed = ::cacheRenewedTrtcCredentials,
+                onFailure = onFailure,
+            )
+        }
+    }
+
+    /**
+     * Retains fresh credentials for the current TRTC room without interrupting native playback.
+     *
+     * @param renewed The active session returned by a successful heartbeat.
+     */
+    private fun cacheRenewedTrtcCredentials(renewed: RealtimeSession) {
+        val connection = renewed.connection?.takeIf { it.provider == RtcProvider.TRTC } ?: return
+        synchronized(stateLock) {
+            val current = activeSession?.takeIf { it.id == renewed.id } ?: return
+            val currentConnection = current.connection?.takeIf { it.provider == RtcProvider.TRTC } ?: return
+            if (currentConnection.roomId != connection.roomId || currentConnection.userId != connection.userId ||
+                currentConnection.appId != connection.appId
+            ) return
+
+            activeSession = current.copy(
+                connection = currentConnection.copy(
+                    token = connection.token,
+                    privateMapKey = connection.privateMapKey,
+                ),
             )
         }
     }

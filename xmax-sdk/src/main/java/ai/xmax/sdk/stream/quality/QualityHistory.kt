@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream.quality
 
+import ai.xmax.sdk.RtcProvider
 import android.content.Context
 
 /**
@@ -33,6 +34,21 @@ internal class QualityHistory(
     private val values = mutableMapOf<String, Entry>()
 
     /**
+     * The provider owning the active history records.
+     */
+    private var provider = RtcProvider.AGORA
+
+    /**
+     * Selects the provider for subsequent history reads and writes.
+     *
+     * @param provider The provider for the current session.
+     */
+    @Synchronized
+    fun setProvider(provider: RtcProvider) {
+        this.provider = provider
+    }
+
+    /**
      * Reads a direction's history, returning L2 if absent, expired, or invalid.
      *
      * @param downlink True for downlink, false for uplink.
@@ -42,7 +58,7 @@ internal class QualityHistory(
     fun read(
         downlink: Boolean,
     ): Int {
-        val key = if (downlink) "downlink" else "uplink"
+        val key = "${provider.id}:${if (downlink) "downlink" else "uplink"}"
         val entry = values[key] ?: runCatching { readValue(key) }.getOrNull() ?: return DEFAULT_LEVEL
         val currentTime = now()
         if (entry.level !in 1..QualityTiers.percentages.size || entry.savedAt <= 0 || currentTime < entry.savedAt) {
@@ -65,7 +81,7 @@ internal class QualityHistory(
     ) {
         if (level !in 1..QualityTiers.percentages.size) return
 
-        val key = if (downlink) "downlink" else "uplink"
+        val key = "${provider.id}:${if (downlink) "downlink" else "uplink"}"
         val entry = Entry(
             level,
             now(),
@@ -118,28 +134,29 @@ internal class QualityHistory(
                 "xmax_quality_v1",
                 Context.MODE_PRIVATE,
             )
-            val prefix = "agora:$model:"
             QualityHistory(
-                readValue = { direction ->
+                readValue = { key ->
+                    val storageKey = "${key.substringBefore(':')}:$model:${key.substringAfter(':')}"
                     Entry(
                         level = preferences.getInt(
-                            prefix + direction,
+                            storageKey,
                             DEFAULT_LEVEL,
                         ),
                         savedAt = preferences.getLong(
-                            prefix + direction + ":saved_at",
+                            storageKey + ":saved_at",
                             0L,
                         ),
                     )
                 },
-                writeValue = { direction, entry ->
+                writeValue = { key, entry ->
+                    val storageKey = "${key.substringBefore(':')}:$model:${key.substringAfter(':')}"
                     preferences.edit()
                         .putInt(
-                            prefix + direction,
+                            storageKey,
                             entry.level,
                         )
                         .putLong(
-                            prefix + direction + ":saved_at",
+                            storageKey + ":saved_at",
                             entry.savedAt,
                         )
                         .apply()

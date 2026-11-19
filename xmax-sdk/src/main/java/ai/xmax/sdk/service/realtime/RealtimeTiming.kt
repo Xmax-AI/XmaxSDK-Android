@@ -353,8 +353,8 @@ internal class RealtimeTiming(
                     "Waiting for First Frame",
                 )
                 Stage.SIGNAL_START in times -> label(
-                    "等待结果流确认",
-                    "Waiting for Result Stream",
+                    "订阅远端流",
+                    "Remote Stream Subscription",
                 )
                 Stage.CONNECTION_END in times -> label(
                     "连接后准备",
@@ -409,16 +409,16 @@ internal class RealtimeTiming(
             )
             lines.addDuration(
                 "├─ ${label(
-                    "等待生成结果流确认",
-                    "Waiting for Result Stream Confirmation",
+                    "订阅远端流",
+                    "Remote Stream Subscription",
                 )}",
                 times[Stage.SIGNAL_START],
                 times[Stage.STREAM_CONFIRMED] ?: failedAt,
             )
             lines.addDuration(
                 "├─ ${label(
-                    "结果流确认后等待首帧",
-                    "Waiting for First Frame after Confirmation",
+                    "等待首帧到达",
+                    "Waiting for First Frame",
                 )}",
                 times[Stage.STREAM_CONFIRMED],
                 failedAt,

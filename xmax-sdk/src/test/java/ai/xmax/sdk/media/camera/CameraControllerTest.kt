@@ -11,6 +11,8 @@
 
 package ai.xmax.sdk.media.camera
 
+import ai.xmax.sdk.RtcProvider
+import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.CameraPosition
@@ -63,17 +65,21 @@ class CameraControllerTest {
         assertTrue(rtc.calls.isEmpty())
         assertEquals(0, microphone.starts)
 
+        val connection = RealtimeSessionConnection("room", "user", "token", "bot", "volc-app", RtcProvider.VERTC)
         repeat(2) {
-            media.prepareCameraConnection()
+            media.prepareConnection(connection)
             media.startMicrophoneCapture()
             val packet = AudioFrame(ByteArray(960), 10_000L)
             microphone.receiver?.invoke(packet)
-            media.stopMicrophoneCapture()
+            media.stopConnection()
             assertSame(packet, submittedAudio.last())
         }
 
         assertEquals(2, microphone.starts)
         assertEquals(2, microphone.stops)
+        assertEquals(2, rtc.calls.count {
+            it == RtcManagingCall.InitializeFor(RtcProvider.VERTC, "volc-app")
+        })
         assertEquals(2, rtc.calls.count { it == RtcManagingCall.UseExternalVideoSource })
         assertEquals(2, rtc.calls.count { it == RtcManagingCall.StartExternalAudioSource })
         assertNotNull(media.currentTrack)

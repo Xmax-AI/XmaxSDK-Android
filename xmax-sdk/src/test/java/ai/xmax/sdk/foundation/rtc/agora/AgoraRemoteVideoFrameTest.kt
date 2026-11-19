@@ -9,8 +9,9 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import io.agora.base.VideoFrame
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer

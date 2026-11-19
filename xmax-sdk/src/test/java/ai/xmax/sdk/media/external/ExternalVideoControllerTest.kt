@@ -14,8 +14,6 @@ package ai.xmax.sdk.media.external
 import ai.xmax.sdk.*
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.service.media.MediaService
-import ai.xmax.sdk.stream.room.RtcManagingStub
-import ai.xmax.sdk.stream.room.RtcManagingCall
 import android.widget.FrameLayout
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
@@ -34,11 +32,10 @@ class ExternalVideoControllerTest {
     @Test
     fun `video only source needs no audio or preview implementation`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val rtc = RtcManagingStub()
         val video = mutableListOf<VideoFrame>()
         val audio = mutableListOf<AudioFrame>()
         val errors = mutableListOf<XmaxError>()
-        val controller = ExternalVideoController(rtc, media, video::add, audio::add, errors::add)
+        val controller = ExternalVideoController(media, video::add, audio::add, errors::add)
         val source = VideoOnlySource()
 
         try {
@@ -55,7 +52,6 @@ class ExternalVideoControllerTest {
 
             assertEquals(1, video.size)
             assertTrue(audio.isEmpty())
-            assertFalse(rtc.calls.contains(RtcManagingCall.StartExternalAudioSource))
 
             controller.stop()
             controller.stop()
@@ -63,7 +59,6 @@ class ExternalVideoControllerTest {
             assertEquals(1, source.stops)
             assertFalse(sink.isRequestingFrames)
             assertNull(VideoRenderRegistry.binding(track))
-            assertFalse(rtc.calls.contains(RtcManagingCall.StopExternalAudioSource))
 
             sink.pushVideo(ByteArray(16), 2)
             sink.reportError(IllegalStateException("Source already unbound"))
@@ -78,11 +73,10 @@ class ExternalVideoControllerTest {
     @Test fun `stopping invalidates late frames and errors without owning player`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val rtc = RtcManagingStub()
             val video = mutableListOf<VideoFrame>()
             val audio = mutableListOf<AudioFrame>()
             val errors = mutableListOf<XmaxError>()
-            val controller = ExternalVideoController(rtc, media, video::add, audio::add, errors::add)
+            val controller = ExternalVideoController(media, video::add, audio::add, errors::add)
             val first = Source()
             val stream = controller.create(first)
             assertNotNull(VideoRenderRegistry.binding(stream.videoTrack!!))
@@ -110,16 +104,13 @@ class ExternalVideoControllerTest {
             assertEquals(1, audio.size)
             assertTrue(errors.isEmpty())
             controller.stop()
-            assertEquals(2, rtc.calls.count { it == RtcManagingCall.StartExternalAudioSource })
-            assertEquals(2, rtc.calls.count { it == RtcManagingCall.StopExternalAudioSource })
         } finally { Dispatchers.resetMain() }
     }
 
     @Test fun `failed binding releases audio and allows retry`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val rtc = RtcManagingStub()
-            val controller = ExternalVideoController(rtc, media, {}, {}, {})
+            val controller = ExternalVideoController(media, {}, {}, {})
             val broken = Source(fail = true)
             try { controller.create(broken); fail("Expected source failure") } catch (_: XmaxError) { }
             assertNull(controller.currentTrack)
@@ -133,7 +124,7 @@ class ExternalVideoControllerTest {
 
     @Test fun `default output preserves source frame rate and non bucket dimensions`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val controller = ExternalVideoController(RtcManagingStub(), MediaService(), {}, {}, {})
+        val controller = ExternalVideoController(MediaService(), {}, {}, {})
         try {
             for ((input, expected) in listOf(
                 RealtimeVideoFormat(1080, 1920, 24) to RealtimeVideoFormat(1080, 1920, 24),
@@ -152,7 +143,7 @@ class ExternalVideoControllerTest {
 
     @Test fun `explicit output controls dimensions fps and encoding settings`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val controller = ExternalVideoController(RtcManagingStub(), MediaService(), {}, {}, {})
+        val controller = ExternalVideoController(MediaService(), {}, {}, {})
         try {
             val source = Source(videoFormat = RealtimeVideoFormat(1080, 1920, 30))
             val requested = RealtimeVideoFormat(1080, 1920, 24, minimumBitrate = 800,
@@ -168,7 +159,7 @@ class ExternalVideoControllerTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val frames = mutableListOf<VideoFrame>()
         val errors = mutableListOf<XmaxError>()
-        val controller = ExternalVideoController(RtcManagingStub(), MediaService(), frames::add, {}, errors::add)
+        val controller = ExternalVideoController(MediaService(), frames::add, {}, errors::add)
         try {
             for ((input, expected) in listOf(
                 RealtimeVideoFormat(1280, 720, 24) to RealtimeVideoFormat(1280, 720, 24),
@@ -193,9 +184,8 @@ class ExternalVideoControllerTest {
 
     @Test fun `external media upscales small original frames and does not require a camera bucket`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val rtc = RtcManagingStub()
         val frames = mutableListOf<VideoFrame>()
-        val controller = ExternalVideoController(rtc, MediaService(RealtimeModel.X2_1), frames::add, {}, { throw it })
+        val controller = ExternalVideoController(MediaService(RealtimeModel.X2_1), frames::add, {}, { throw it })
         try {
             val small = Source(videoFormat = RealtimeVideoFormat(200, 200, 30))
             val resolved = RealtimeVideoFormat(448, 448, 30)
@@ -219,8 +209,7 @@ class ExternalVideoControllerTest {
 
     @Test fun `invalid explicit format is rejected before starting source`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val rtc = RtcManagingStub()
-        val controller = ExternalVideoController(rtc, MediaService(), {}, {}, {})
+        val controller = ExternalVideoController(MediaService(), {}, {}, {})
         try {
             for (format in listOf(RealtimeVideoFormat(832, 1472, 0),
                 RealtimeVideoFormat(0, 1472, 30), RealtimeVideoFormat(832, 1472, 30, maximumBitrate = -1))) {
@@ -229,7 +218,6 @@ class ExternalVideoControllerTest {
                 assertNull(source.sink)
                 assertNull(controller.currentTrack)
             }
-            assertTrue(rtc.calls.isEmpty())
         } finally { controller.stop(); Dispatchers.resetMain() }
     }
 
@@ -237,7 +225,7 @@ class ExternalVideoControllerTest {
     fun `source failure reported during startup rejects binding and invalidates its sink`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val errors = mutableListOf<XmaxError>()
-        val controller = ExternalVideoController(RtcManagingStub(), media, {}, {}, errors::add)
+        val controller = ExternalVideoController(media, {}, {}, errors::add)
         var stopped = false
         var input: RealtimeExternalFrameSink? = null
         val source = object : RealtimeExternalVideoSource {
@@ -263,13 +251,11 @@ class ExternalVideoControllerTest {
     @Test
     fun `explicit processed format does not bypass validation of original source pixels`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val rtc = RtcManagingStub()
-        val controller = ExternalVideoController(rtc, media, {}, {}, {})
+        val controller = ExternalVideoController(media, {}, {}, {})
         try {
             val source = Source(videoFormat = RealtimeVideoFormat(3, 2, 30))
             assertTrue(runCatching { controller.create(source, RealtimeVideoFormat(2, 2, 30)) }.isFailure)
             assertNull(source.sink)
-            assertTrue(rtc.calls.isEmpty())
         } finally {
             controller.stop()
             Dispatchers.resetMain()

@@ -18,7 +18,6 @@ import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.stream.StreamID
@@ -28,11 +27,9 @@ import android.net.Uri
 /**
  * Coordinates image decoding, repeated frame delivery, and preview.
  *
- * @property rtcManager The manager for RTC capture, publication, subscription, and rendering.
  * @property imageSourceController The component decoding images and supplying repeated frames.
  */
 internal class ImageController(
-    private val rtcManager: RtcManaging,
     private val imageSourceController: ImageSourceControlling,
 ) {
 
@@ -138,7 +135,6 @@ internal class ImageController(
                 videoFormat = source.first,
             )
             track = localTrack
-            rtcManager.useExternalVideoSource()
             VideoRenderRegistry.register(
                 localTrack,
                 VideoRenderBinding(source.second),

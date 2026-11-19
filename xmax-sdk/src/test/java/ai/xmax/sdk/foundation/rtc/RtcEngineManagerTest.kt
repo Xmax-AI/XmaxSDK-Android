@@ -36,7 +36,7 @@ public class RtcEngineManagerTest {
         var createCount = 0
         var destroyCount = 0
         val manager = RtcEngineManager(
-            makeEngine = {
+            makeEngine = { _, _ ->
                 createCount += 1
                 EngineStub
             },
@@ -65,7 +65,7 @@ public class RtcEngineManagerTest {
         var createCount = 0
         var destroyCount = 0
         val manager = RtcEngineManager(
-            makeEngine = {
+            makeEngine = { _, _ ->
                 createCount += 1
                 EngineStub
             },
@@ -89,7 +89,7 @@ public class RtcEngineManagerTest {
         var attempt = 0
         var destroyCount = 0
         val manager = RtcEngineManager(
-            makeEngine = {
+            makeEngine = { _, _ ->
                 attempt += 1
                 if (attempt == 1) null else EngineStub
             },
@@ -112,7 +112,7 @@ public class RtcEngineManagerTest {
     public fun `thrown creation failure is mapped and unlocks manager`() = runTest {
         var attempt = 0
         val manager = RtcEngineManager(
-            makeEngine = {
+            makeEngine = { _, _ ->
                 attempt += 1
                 if (attempt == 1) error("native failure") else EngineStub
             },
@@ -132,7 +132,7 @@ public class RtcEngineManagerTest {
     public fun `stale release does not destroy active engine`() = runTest {
         var destroyCount = 0
         val manager = RtcEngineManager(
-            makeEngine = { EngineStub },
+            makeEngine = { _, _ -> EngineStub },
             destroyEngine = { destroyCount += 1 },
         )
         val lease = manager.acquire()
@@ -147,7 +147,7 @@ public class RtcEngineManagerTest {
 
     @Test fun `native destruction failure rejects future leases without leaking mutex`() = runTest {
         var creations = 0
-        val manager = RtcEngineManager({ creations++; EngineStub }, { error("native destroy failed") })
+        val manager = RtcEngineManager({ _, _ -> creations++; EngineStub }, { error("native destroy failed") })
         val lease = manager.acquire()
         val failure = expectXmaxError { manager.release(lease) }
         val retry = expectXmaxError { manager.acquire() }
@@ -168,7 +168,7 @@ public class RtcEngineManagerTest {
                 return 0
             }
         }
-        val manager = RtcManager(RtcEngineManager({ engine }, { destroyed.incrementAndGet(); Unit }))
+        val manager = RtcManager(RtcEngineManager({ _, _ -> engine }, { destroyed.incrementAndGet(); Unit }))
         manager.initialize()
         val push = async(Dispatchers.Default) { manager.useExternalVideoSource() }
         try { assertTrue(entered.await(5, TimeUnit.SECONDS)) }

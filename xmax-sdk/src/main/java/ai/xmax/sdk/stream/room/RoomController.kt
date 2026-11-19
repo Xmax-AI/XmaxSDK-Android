@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream.room
 
+import ai.xmax.sdk.LogPayloadFormatter
 import ai.xmax.sdk.RealtimeTiming
 import kotlinx.coroutines.currentCoroutineContext
 import ai.xmax.sdk.cleanupAfterFailure
@@ -41,7 +42,7 @@ import org.json.JSONObject
  * @property heartbeat The component maintaining RTC room heartbeats.
  * @property commandScope The scope scheduling room command retries and receipt deadlines.
  * @property relayMessage Submits each complete generation control once through an independent HTTP request.
- * @property redundantSignalingEnabled Whether generation controls use RTC retries and HTTP relay.
+ * @property redundantSignalingEnabled Whether the model uses RTC retries and HTTP relay for generation commands.
  */
 internal class RoomController(
     private val rtcManager: RtcManaging,
@@ -103,7 +104,7 @@ internal class RoomController(
             }
 
             UUID.randomUUID().also {
-                commands = makeCommands()
+                commands = makeCommands(redundantSignalingEnabled)
                 decoder.clear()
                 state = State.Joining(it)
             }
@@ -119,6 +120,8 @@ internal class RoomController(
                     userId = connection.userId,
                     token = connection.token,
                     appId = connection.appId,
+                    privateMapKey = connection.privateMapKey,
+                    businessUserId = connection.businessUserId,
                 ),
             )
             timing?.mark(RealtimeTiming.Stage.ROOM_END)
@@ -375,9 +378,12 @@ internal class RoomController(
     /**
      * Creates the command scheduler for one room lifetime.
      *
+     * @param allowRedundancy Whether the scheduler enables retries and HTTP relay for the room; defaults to false.
      * @return A scheduler using cancellable RTC sends.
      */
-    private fun makeCommands(): RoomCommandController = RoomCommandController(
+    private fun makeCommands(
+        allowRedundancy: Boolean = false,
+    ): RoomCommandController = RoomCommandController(
         sendMessage = { message ->
             rtcManager.discardPendingMessages()
             XmaxLogger.room.debug(message = { formatSignalLog(message) })
@@ -388,11 +394,11 @@ internal class RoomController(
         },
         scope = commandScope,
         relayMessage = relayMessage,
-        redundantSignalingEnabled = redundantSignalingEnabled,
+        redundantSignalingEnabled = allowRedundancy,
     )
 
     /**
-     * Accepts matching command receipts from the current room's result publisher.
+     * Logs complete incoming signals and accepts command receipts from the current result publisher.
      *
      * @param stream The remote sender's room and user identifiers.
      * @param message The incoming JSON signal or fragment.
@@ -403,7 +409,7 @@ internal class RoomController(
         message: String,
         operationId: UUID,
     ) {
-        synchronized(stateLock) {
+        val incoming = synchronized(stateLock) {
             val joined = state as? State.Joined ?: return
             if (joined.operationId != operationId || stream.roomId != joined.roomId ||
                 stream.userId.isBlank() || stream.userId == joined.userId ||
@@ -412,19 +418,25 @@ internal class RoomController(
 
             val decoded = decoder.decode(stream.userId, message) ?: return
             val event = runCatching { JSONObject(decoded) }.getOrNull() ?: return
-            if (event.optString("event") != "xid_ack") return
-            val recipient = event.opt("user_id")
-            if (recipient != null && recipient !== JSONObject.NULL && recipient != joined.userId) return
+            if (event.optString("event") == "xid_ack") {
+                val recipient = event.opt("user_id")
+                if (recipient != null && recipient !== JSONObject.NULL && recipient != joined.userId) return
 
-            val xid = event.opt("xid") as? String ?: return
-            val count = (event.opt("count") as? Number)?.toDouble() ?: return
-            if (!count.isFinite() || count < 1 || count > 9_007_199_254_740_991.0 || count % 1.0 != 0.0) return
+                val xid = event.opt("xid") as? String ?: return
+                val count = (event.opt("count") as? Number)?.toDouble() ?: return
+                if (!count.isFinite() || count < 1 || count > 9_007_199_254_740_991.0 || count % 1.0 != 0.0) return
 
-            commands.acknowledge(
-                xid,
-                count.toLong(),
-            )
+                commands.acknowledge(
+                    xid,
+                    count.toLong(),
+                )
+            }
+            event
         }
+
+        XmaxLogger.room.info(
+            message = { formatSignalLog(incoming, "接收房间信令 (Inbound Room Signaling)") },
+        )
     }
 
     /**
@@ -480,34 +492,38 @@ internal class RoomController(
      */
     internal fun formatSignalLog(
         message: String,
-    ): String = try {
-        val event = JSONObject(message)
-        val eventType = event.optString(
-            "event",
-            "unknown",
-        )
-        val formattedMessage = event.toString(2).replace(
-            "\n",
-            "\n   ",
-        )
-        "发送房间信令 (Outbound Room Signaling)\n" +
-            "├─ ${XmaxLogger.localized(
-                "类型：",
-                "Type: ",
-            )}$eventType\n" +
-            "└─ ${XmaxLogger.localized(
-                "内容：",
-                "Content: ",
-            )}\n" +
-            "   $formattedMessage"
-    } catch (
-        _: Throwable,
-    ) {
-        "发送房间信令 (Outbound Room Signaling)\n" +
-            "└─ ${XmaxLogger.localized(
-                "内容：",
-                "Content: ",
-            )}$message"
+    ): String {
+        val title = "发送房间信令 (Outbound Room Signaling)"
+        return try {
+            formatSignalLog(JSONObject(message), title)
+        } catch (
+            _: Throwable,
+        ) {
+            "$title\n" + XmaxLogger.formatBodySection(
+                heading = XmaxLogger.localized("内容：", "Content: "),
+                body = LogPayloadFormatter.redactQueryParameters(message),
+            )
+        }
+    }
+
+    /**
+     * Formats a log-only copy of an incoming or outgoing room signal.
+     *
+     * @param event The parsed JSON snapshot used exclusively for logging.
+     * @param title The heading identifying the signal direction.
+     * @return The formatted signal text with credentials redacted.
+     */
+    private fun formatSignalLog(
+        event: JSONObject,
+        title: String,
+    ): String {
+        val eventType = event.optString("event", "unknown")
+        val typeLabel = XmaxLogger.localized("类型：", "Type: ")
+        return "$title\n├─ $typeLabel$eventType\n" +
+            XmaxLogger.formatBodySection(
+                heading = XmaxLogger.localized("内容：", "Content: "),
+                body = LogPayloadFormatter.formatObject(event),
+            )
     }
 
     /**

@@ -42,4 +42,17 @@ public enum class XmaxEnvironment {
             CHINA -> apiBaseUrl
             GLOBAL -> "https://api.xmax.ai/open/api/v1"
         }
+
+    /**
+     * Resolves the realtime API endpoint for the selected model.
+     *
+     * @param model The model requested when opening sessions.
+     * @return The development endpoint for X2.1 Fix or the realtime endpoint for this environment.
+     */
+    internal fun realtimeApiBaseUrl(
+        model: RealtimeModel,
+    ): String = when (model) {
+        RealtimeModel.X2_1_FIX -> "https://dev.22duck.cn/open/api/v1"
+        else -> realtimeApiBaseUrl
+    }
 }

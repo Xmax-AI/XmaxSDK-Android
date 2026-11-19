@@ -11,7 +11,6 @@
 package ai.xmax.sdk.media.external
 
 import ai.xmax.sdk.*
-import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.render.video.LocalVideoFramePreview
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
@@ -24,14 +23,12 @@ import kotlinx.coroutines.withContext
 /**
  * Binds an external video source to local preview and RTC.
  *
- * @property rtc The RTC operations manager.
  * @property mediaService The service resolving media dimensions and model constraints.
  * @property videoListener The local video frame callback.
  * @property audioListener The local audio frame callback.
  * @property errorListener The media failure callback.
  */
 internal class ExternalVideoController(
-    private val rtc: RtcManaging,
     private val mediaService: MediaServicing,
     private val videoListener: (VideoFrame) -> Unit,
     private val audioListener: (AudioFrame) -> Unit,
@@ -131,9 +128,7 @@ internal class ExternalVideoController(
         sink = input
 
         try {
-            rtc.useExternalVideoSource()
             this@ExternalVideoController.hasAudio = hasAudio
-            if (hasAudio) rtc.startExternalAudioSource()
 
             VideoRenderRegistry.register(
                 track,
@@ -202,7 +197,6 @@ internal class ExternalVideoController(
         sink = null
         val previousSource = source
         val previousTrack = currentTrack
-        val hadAudio = hasAudio
         val previousPreview = preview
         source = null
         currentTrack = null
@@ -218,7 +212,6 @@ internal class ExternalVideoController(
             { previousSource?.stop() },
             { previousTrack?.let { VideoRenderRegistry.binding(it)?.detach() } },
             { previousTrack?.let(VideoRenderRegistry::unregister) },
-            { if (hadAudio) rtc.stopExternalAudioSource() },
         )
     }
 

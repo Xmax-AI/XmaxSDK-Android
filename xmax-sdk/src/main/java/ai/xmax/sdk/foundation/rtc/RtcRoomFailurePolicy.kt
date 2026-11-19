@@ -11,7 +11,7 @@
 package ai.xmax.sdk.foundation.rtc
 
 /**
- * Keeps the business session alive during Agora reconnection, ending it only for explicit failure,
+ * Keeps the business session alive during RTC reconnection, ending it only for explicit failure,
  * authentication, or send errors.
  *
  * @param reason The reason for the state transition or failure.
@@ -34,4 +34,6 @@ internal fun isTerminalRoomFailure(
     "AGORA_SEND_FAILED",
     "INVALID_TOKEN",
     "TOKEN_EXPIRED",
-)
+) || reason?.startsWith("VERTC_CONNECTION_FAILED (") == true ||
+    reason?.startsWith("VERTC_SEND_FAILED (") == true ||
+    reason?.startsWith("TRTC_ROOM_FAILED (") == true

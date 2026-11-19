@@ -1,5 +1,5 @@
 //
-//  RtcQualityConverter.kt
+//  AgoraRtcQualityConverter.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -8,8 +8,9 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.RtcQualityLevel
 import io.agora.rtc2.Constants
 import ai.xmax.sdk.UplinkVideoStatistics
 import ai.xmax.sdk.DownlinkVideoStatistics
@@ -21,7 +22,7 @@ import io.agora.rtc2.IRtcEngineEventHandler.RemoteVideoStats
  *
  * Unavailable measurements remain absent rather than being replaced with configuration values.
  */
-internal object RtcQualityConverter {
+internal object AgoraRtcQualityConverter {
 
     /**
      * Converts local RTC video statistics to uplink metrics.

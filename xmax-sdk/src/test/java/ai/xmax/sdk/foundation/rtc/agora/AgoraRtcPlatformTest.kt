@@ -9,7 +9,7 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
 import io.agora.rtc2.Constants
 import org.junit.Assert.*

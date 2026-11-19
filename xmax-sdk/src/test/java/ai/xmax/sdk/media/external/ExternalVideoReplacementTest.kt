@@ -36,13 +36,13 @@ class ExternalVideoReplacementTest {
     /**
      * 换源先解绑旧 sink，不重建引擎；准备失败仍可重试，最终清理只销毁一次。
      */
-    @Test fun replacementKeepsEngineAndInvalidatesOldInput() = runTest {
+    @Test fun replacementKeepsRtcUninitializedAndInvalidatesOldInput() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val rtc = RtcManagingStub()
         val service = MediaService()
         val frames = mutableListOf<VideoFrame>()
         val errors = mutableListOf<XmaxError>()
-        val external = ExternalVideoController(rtc, service, frames::add, {}, errors::add)
+        val external = ExternalVideoController(service, frames::add, {}, errors::add)
         val controller = MediaController(rtc, CameraController(FakeCameraCapture(), FakeMicrophoneCapture(), object : PermissionManaging {
             override suspend fun ensureCameraPermission() = error("No camera expected")
             override suspend fun ensureMicrophonePermission() = error("No microphone expected")
@@ -68,9 +68,7 @@ class ExternalVideoReplacementTest {
             assertNull(controller.currentTrack)
             assertTrue(controller.isExternalVideo)
             controller.replaceExternalVideoStream(null) { Source() }
-            assertEquals(1, rtc.calls.count { it == RtcManagingCall.Initialize })
-            assertFalse(rtc.calls.contains(RtcManagingCall.Destroy))
-            assertFalse(rtc.calls.contains(RtcManagingCall.LeaveRoom))
+            assertTrue(rtc.calls.isEmpty())
         } finally {
             controller.stopLocalStream()
             Dispatchers.resetMain()

@@ -31,12 +31,18 @@ import kotlin.coroutines.coroutineContext
  * @property send Submits one packet to RTC, throwing on failure.
  * @property onFailure The callback reporting room signal send failures.
  * @property nowMillis The monotonic millisecond clock for send budget windows.
+ * @property encode Splits a complete signal into text packets accepted by the transport.
+ * @property maxPacketsPerSecond The provider's packet budget per second.
+ * @property maxBytesPerSecond The provider's byte budget per second.
  */
 internal class RtcMessageQueue(
     scope: CoroutineScope,
-    private val send: (ByteArray) -> Unit,
+    private val send: suspend (ByteArray) -> Unit,
     private val onFailure: (Throwable) -> Unit,
     private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val encode: (String) -> List<String> = RoomMessageCodec()::encode,
+    private val maxPacketsPerSecond: Int = 58,
+    private val maxBytesPerSecond: Int = 29_000,
 ) {
 
     /**
@@ -80,11 +86,6 @@ internal class RtcMessageQueue(
     private var failure: Throwable? = null
 
     /**
-     * The signaling packet codec.
-     */
-    private val codec = RoomMessageCodec()
-
-    /**
      * The conflated channel waking the sending loop.
      */
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -107,7 +108,7 @@ internal class RtcMessageQueue(
         replacingPendingMessage: String? = null,
         reportFailure: Boolean = true,
     ): CompletableDeferred<Unit> {
-        val packets = codec.encode(message).map { it.toByteArray(Charsets.UTF_8) }
+        val packets = encode(message).map { it.toByteArray(Charsets.UTF_8) }
         return synchronized(lock) {
             checkAvailable()
             val existing = replacingPendingMessage?.let { key -> pending.firstOrNull { it.key == key } }
@@ -277,7 +278,7 @@ internal class RtcMessageQueue(
     }
 
     /**
-     * Calculates the wait required by the 58-packet and 29,000-byte per-second budgets.
+     * Calculates the wait required by the provider's packet and byte budgets.
      *
      * @param sent Packet timestamps and byte counts submitted in the current window.
      * @param byteCount The pending packet size in bytes.
@@ -289,7 +290,8 @@ internal class RtcMessageQueue(
     ): Long {
         val now = nowMillis()
         while (sent.isNotEmpty() && now - sent.first().first >= 1_000) sent.removeFirst()
-        if (sent.size < 58 && sent.sumOf { it.second } + byteCount <= 29_000) return 0
+        if (sent.isEmpty()) return 0
+        if (sent.size < maxPacketsPerSecond && sent.sumOf { it.second } + byteCount <= maxBytesPerSecond) return 0
 
         return (1_000 - (now - sent.first().first)).coerceAtLeast(1)
     }

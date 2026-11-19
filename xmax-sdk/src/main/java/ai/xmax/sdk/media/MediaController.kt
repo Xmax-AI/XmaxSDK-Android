@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.media
 
+import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.cleanupResources
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeCamera
@@ -271,14 +272,30 @@ internal class MediaController(
     }
 
     /**
-     * Prepares the camera's RTC input tracks at connection time, independently of preview.
+     * Prepares the session's RTC engine and external tracks after credentials are available.
+     *
+     * @param connection The credentials selecting the RTC provider and application ID.
      */
-    override suspend fun prepareCameraConnection() = operationMutex.withLock {
-        if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
-            rtcManager.initialize()
+    override suspend fun prepareConnection(
+        connection: RealtimeSessionConnection,
+    ) = operationMutex.withLock {
+        rtcManager.initialize(connection.provider, connection.appId)
+        if (networkVideoReference == null) {
             rtcManager.useExternalVideoSource()
-            if (cameraController.useMicrophone) rtcManager.startExternalAudioSource()
+            if (hasAudio) rtcManager.startExternalAudioSource()
         }
+    }
+
+    /**
+     * Stops session capture and releases the RTC engine while keeping local preview available.
+     */
+    override suspend fun stopConnection() = operationMutex.withLock {
+        cleanupResources(
+            { if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
+                cameraController.stopMicrophoneCapture()
+            } },
+            { rtcManager.destroy() },
+        )
     }
 
     /**
@@ -287,18 +304,6 @@ internal class MediaController(
     override suspend fun startMicrophoneCapture() = operationMutex.withLock {
         if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
             cameraController.startMicrophoneCapture()
-        }
-    }
-
-    /**
-     * Stops microphone capture for the current camera source.
-     */
-    override suspend fun stopMicrophoneCapture() = operationMutex.withLock {
-        if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
-            cleanupResources(
-                { cameraController.stopMicrophoneCapture() },
-                { if (cameraController.useMicrophone) rtcManager.stopExternalAudioSource() },
-            )
         }
     }
 
@@ -553,7 +558,6 @@ internal class MediaController(
         }
 
         try {
-            if (kind != LocalMediaKind.CAMERA) rtcManager.initialize()
             create().also {
                 synchronized(stateLock) { activeSource = kind }
             }
@@ -563,7 +567,6 @@ internal class MediaController(
             cleanupAfterFailure(
                 error,
                 { stopController(kind) },
-                { rtcManager.destroy() },
                 { synchronized(stateLock) { activeSource = null } },
             )
             throw XmaxError.from(error)

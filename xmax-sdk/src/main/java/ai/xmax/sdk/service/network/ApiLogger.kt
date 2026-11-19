@@ -11,101 +11,121 @@
 package ai.xmax.sdk.service.network
 
 import ai.xmax.sdk.ErrorMessageFormatter
+import ai.xmax.sdk.LogPayloadFormatter
 import ai.xmax.sdk.XmaxLogger
 
 /**
- * API diagnostics excluding credentials and response bodies.
+ * Formats API requests and responses for diagnostics, with credential values redacted.
  */
 internal object ApiLogger {
-
     /**
-     * Logs request paths, response status, and duration without credentials or response content.
+     * Logs the request and its HTTP response at the level matching the operation outcome.
      *
      * @param method The HTTP method.
      * @param path The request path relative to the API base URL.
-     * @param statusCode The HTTP response status.
-     * @param bodyByteCount The response body size, in bytes.
+     * @param requestBody The serialized request body, or null if absent.
+     * @param response The received HTTP response.
      * @param durationMs The request duration, in milliseconds.
-     * @param successful Whether the request succeeded.
+     * @param successful Whether the operation succeeded.
      */
     fun logResponse(
         method: ApiMethod,
         path: String,
-        statusCode: Int,
-        bodyByteCount: Int,
+        requestBody: String?,
+        response: ApiHttpResponse,
         durationMs: Long,
         successful: Boolean,
     ) {
-        val message = responseMessage(
-            method,
-            path,
-            statusCode,
-            bodyByteCount,
-            durationMs,
-        )
+        val message = { responseMessage(method, path, requestBody, response, durationMs) }
         if (successful) {
-            XmaxLogger.api.debug(message = { message })
+            XmaxLogger.api.debug(message = message)
         } else {
-            XmaxLogger.api.error(message = { message })
+            XmaxLogger.api.error(message = message)
         }
     }
 
     /**
-     * Logs failed request paths, duration, and cause without credentials.
+     * Logs a request that failed before receiving an HTTP response.
      *
      * @param method The HTTP method.
      * @param path The request path relative to the API base URL.
+     * @param requestBody The serialized request body, or null if absent.
      * @param error The operation failure or SDK error.
      * @param durationMs The request duration, in milliseconds.
      */
     fun logFailure(
         method: ApiMethod,
         path: String,
+        requestBody: String?,
         error: Throwable,
         durationMs: Long,
     ) {
         XmaxLogger.api.error(
             message = {
-                "${method.wireValue} $path 失败 (Request Failed)\n" +
-                    "├─ ${XmaxLogger.localized(
-                        "耗时：",
-                        "Duration: ",
-                    )}$durationMs ms\n" +
-                    "└─ ${XmaxLogger.localized(
-                        "原因：",
-                        "Reason: ",
-                    )}${ErrorMessageFormatter.format(error)}"
+                "${method.wireValue} ${LogPayloadFormatter.redactQueryParameters(path)}\n" +
+                    "├─ ${XmaxLogger.localized("耗时：", "Duration: ")}$durationMs ms\n" +
+                    requestBodyMessage(requestBody) +
+                    "├─ ${XmaxLogger.localized("响应：未收到", "Response: none received")}\n" +
+                    "└─ ${XmaxLogger.localized("原因：", "Reason: ")}" +
+                    LogPayloadFormatter.redactQueryParameters(ErrorMessageFormatter.format(error))
             },
         )
     }
 
     /**
-     * Formats response status, body size, and request timing.
+     * Formats the HTTP status, duration, request body, and response body in log order.
      *
      * @param method The HTTP method.
      * @param path The request path relative to the API base URL.
-     * @param statusCode The HTTP response status.
-     * @param bodyByteCount The response body size, in bytes.
+     * @param requestBody The serialized request body, or null if absent.
+     * @param response The received HTTP response.
      * @param durationMs The request duration, in milliseconds.
-     * @return The request status and duration log text.
+     * @return The formatted API exchange.
      */
     fun responseMessage(
         method: ApiMethod,
         path: String,
-        statusCode: Int,
-        bodyByteCount: Int,
+        requestBody: String?,
+        response: ApiHttpResponse,
         durationMs: Long,
-    ): String = "${method.wireValue} $path\n" +
-        "├─ ${XmaxLogger.localized(
-            "状态：",
-            "Status: ",
-        )}$statusCode\n" +
-        "├─ ${XmaxLogger.localized(
-            "耗时：",
-            "Duration: ",
-        )}$durationMs ms\n" +
-        "└─ ${XmaxLogger.localized(
-            "响应：",
-            "Response: ",
-        )}$bodyByteCount bytes"
+    ): String = buildString {
+        appendLine("${method.wireValue} ${LogPayloadFormatter.redactQueryParameters(path)}")
+        appendLine("├─ ${XmaxLogger.localized("状态：", "Status: ")}${response.statusCode}")
+        appendLine("├─ ${XmaxLogger.localized("耗时：", "Duration: ")}$durationMs ms")
+        append(requestBodyMessage(requestBody))
+        val responseSummary = "${XmaxLogger.localized("响应：", "Response: ")}${response.body.size} bytes"
+        if (response.body.isEmpty()) {
+            append("└─ $responseSummary")
+        } else {
+            append(
+                XmaxLogger.formatBodySection(
+                    heading = responseSummary,
+                    body = LogPayloadFormatter.formatBody(response.body.toString(Charsets.UTF_8)),
+                ),
+            )
+        }
+    }
+
+    /**
+     * Formats the request body in the log tree.
+     *
+     * @param requestBody The serialized request body, or null if absent.
+     * @return The formatted request section.
+     */
+    private fun requestBodyMessage(
+        requestBody: String?,
+    ): String = buildString {
+        val heading = XmaxLogger.localized("请求：", "Request: ")
+        if (requestBody == null) {
+            appendLine("├─ $heading${XmaxLogger.localized("无请求体", "no body")}")
+        } else {
+            appendLine(
+                XmaxLogger.formatBodySection(
+                    heading = heading,
+                    body = LogPayloadFormatter.formatBody(requestBody),
+                    isLastSection = false,
+                ),
+            )
+        }
+    }
 }

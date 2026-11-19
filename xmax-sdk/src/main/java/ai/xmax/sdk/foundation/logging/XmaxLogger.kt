@@ -371,6 +371,28 @@ internal class XmaxLogger private constructor(
             if (configuration.get().language == Language.CHINESE) chinese else english
 
         /**
+         * Formats a multiline body beneath its heading in a log tree.
+         *
+         * @param heading The section title and any summary value.
+         * @param body The already formatted body text.
+         * @param isLastSection Whether to close the tree on the last body line.
+         * @return The formatted section.
+         */
+        fun formatBodySection(
+            heading: String,
+            body: String,
+            isLastSection: Boolean = true,
+        ): String = buildString {
+            append("├─ $heading")
+            val lines = body.trimEnd('\r', '\n').lines()
+            lines.forEachIndexed { index, line ->
+                append('\n')
+                append(if (isLastSection && index == lines.lastIndex) "└─ " else "│  ")
+                append(line)
+            }
+        }
+
+        /**
          * Replaces the logging target; null restores Android system logging.
          *
          * @param value The replacement logging target, or null to restore the default.
@@ -445,22 +467,27 @@ private object AndroidXmaxLogSink : XmaxLogSink {
         tag: String,
         message: String,
     ) {
+        // The Throwable overloads let Android split long messages across log entries.
         when (level) {
             XmaxLogLevel.DEBUG -> Log.d(
                 tag,
                 message,
+                null,
             )
             XmaxLogLevel.INFO -> Log.i(
                 tag,
                 message,
+                null,
             )
             XmaxLogLevel.WARNING -> Log.w(
                 tag,
                 message,
+                null,
             )
             XmaxLogLevel.ERROR -> Log.e(
                 tag,
                 message,
+                null,
             )
         }
     }

@@ -11,7 +11,6 @@
 package ai.xmax.sdk.media.external
 
 import ai.xmax.sdk.*
-import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.render.video.RealtimeVideoTestActivity
 import ai.xmax.sdk.service.media.MediaService
 import android.content.Intent
@@ -23,7 +22,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -35,14 +33,11 @@ class ExternalVideoPreviewTest {
     @Test
     fun submittedFramesProvidePreviewWithoutAConnectionAndClearOnStop() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val rtc = Proxy.newProxyInstance(RtcManaging::class.java.classLoader, arrayOf(RtcManaging::class.java)) { _, _, _ ->
-            null
-        } as RtcManaging
         val media = object : MediaServicing by MediaService() {
             override fun resolveMediaSize(size: IntSize, source: RealtimeMediaSource) = size
         }
         val errors = mutableListOf<XmaxError>()
-        val controller = ExternalVideoController(rtc, media, {}, {}, errors::add)
+        val controller = ExternalVideoController(media, {}, {}, errors::add)
         val source = Source()
         val stream = controller.create(source)
         val sink = checkNotNull(source.sink)

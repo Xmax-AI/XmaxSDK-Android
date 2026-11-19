@@ -23,17 +23,30 @@ public class RealtimeModelTest {
     @Test
     public fun `realtime models use environment routing and x21 stays the default`() {
         assertEquals(
-            listOf("x2.1", "x2.1-flash"),
+            listOf("x2.1", "x2.1-flash", "x2.0", "x2-1-fix"),
             RealtimeModel.entries.map { it.id },
         )
         assertEquals(
-            listOf("X2.1", "X2.1 Flash"),
+            listOf("X2.1", "X2.1 Flash", "X2.0", "X2.1 Fix"),
             RealtimeModel.entries.map { it.displayName },
         )
         assertEquals(RealtimeModel.X2_1, RealtimeConfiguration().model)
         assertEquals("https://cloud.xmax.22duck.cn/open/api/v1", XmaxEnvironment.CHINA.realtimeApiBaseUrl)
         assertEquals("https://api.xmax.ai/open/api/v1", XmaxEnvironment.GLOBAL.realtimeApiBaseUrl)
         assertEquals("https://api.xmax.cloud/open/api/v1", XmaxEnvironment.GLOBAL.apiBaseUrl)
+    }
+
+    @Test
+    public fun `only X21 Fix routes realtime requests to the development environment`() {
+        for (environment in XmaxEnvironment.entries) {
+            assertEquals(
+                "https://dev.22duck.cn/open/api/v1",
+                environment.realtimeApiBaseUrl(RealtimeModel.X2_1_FIX),
+            )
+            for (model in RealtimeModel.entries.filterNot { it == RealtimeModel.X2_1_FIX }) {
+                assertEquals(environment.realtimeApiBaseUrl, environment.realtimeApiBaseUrl(model))
+            }
+        }
     }
 
     @Test
@@ -52,6 +65,12 @@ public class RealtimeModelTest {
         assertEquals(RealtimeVideoFormat(1080, 1920, 30), x21.defaultCameraVideoFormat)
         assertEquals(2_100_000, x21.maximumInputPixels)
 
+        val x21Fix = RealtimeModel.X2_1_FIX
+        assertEquals(x21.supportedVideoFormats, x21Fix.supportedVideoFormats)
+        assertEquals(x21.defaultCameraVideoFormat, x21Fix.defaultCameraVideoFormat)
+        assertEquals(x21.minimumInputPixels, x21Fix.minimumInputPixels)
+        assertEquals(x21.maximumInputPixels, x21Fix.maximumInputPixels)
+
         val flash = RealtimeModel.X2_1_FLASH
         assertEquals(
             listOf(
@@ -66,11 +85,19 @@ public class RealtimeModelTest {
         assertEquals(RealtimeVideoFormat(704, 1280, 30), flash.defaultCameraVideoFormat)
         assertEquals(921_600, flash.maximumInputPixels)
 
+        val x20 = RealtimeModel.X2_0
+        assertTrue(x20.supportedVideoFormats.isEmpty())
+        assertEquals(RealtimeVideoFormat(832, 1472, 30), x20.defaultCameraVideoFormat)
+        assertEquals(600_000, x20.minimumInputPixels)
+        assertEquals(1_280_000, x20.maximumInputPixels)
+
         for (model in RealtimeModel.entries) {
             assertEquals(30, model.defaultFrameRate)
             assertTrue(model.supportedVideoFormats.all { it.fps == model.defaultFrameRate })
-            assertTrue(model.defaultCameraVideoFormat in model.supportedVideoFormats)
-            assertEquals(200_000, model.minimumInputPixels)
+            if (model.supportedVideoFormats.isNotEmpty()) {
+                assertTrue(model.defaultCameraVideoFormat in model.supportedVideoFormats)
+                assertEquals(200_000, model.minimumInputPixels)
+            }
             assertEquals(32, model.inputSizeAlignment)
             assertTrue(model.supportedVideoFormats.all {
                 it.width.toLong() * it.height in model.minimumInputPixels.toLong()..model.maximumInputPixels.toLong()
@@ -79,8 +106,19 @@ public class RealtimeModelTest {
     }
 
     @Test
+    public fun `X21 and X21 Fix enable RTC retries and HTTP relay`() {
+        assertEquals(
+            listOf(RealtimeModel.X2_1, RealtimeModel.X2_1_FIX),
+            RealtimeModel.entries.filter { it.redundantSignalingEnabled },
+        )
+    }
+
+    @Test
     public fun `built-in models are selectable and regional preview models are removed`() {
-        assertEquals(listOf(RealtimeModel.X2_1, RealtimeModel.X2_1_FLASH), RealtimeModel.entries.toList())
+        assertEquals(
+            listOf(RealtimeModel.X2_1, RealtimeModel.X2_1_FLASH, RealtimeModel.X2_0, RealtimeModel.X2_1_FIX),
+            RealtimeModel.entries.toList(),
+        )
         assertSame(RealtimeModel.X2_1, RealtimeModel.valueOf("X2_1"))
         assertSame(RealtimeModel.X2_1_FLASH, RealtimeModel.valueOf("X2_1_FLASH"))
         for (name in listOf("X2_1_1_PREVIEW_CN", "X2_1_1_PREVIEW_US")) {

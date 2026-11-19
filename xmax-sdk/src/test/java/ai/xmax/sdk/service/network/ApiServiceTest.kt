@@ -31,7 +31,65 @@ import org.junit.Test
 
 public class ApiServiceTest {
     @Test
-    public fun `logs omit request parameters on success server rejection and network failure`() = runTest {
+    public fun `session logs show the sent JSON before the successful rejected or missing response`() = runTest {
+        val logs = mutableListOf<String>()
+        XmaxLogger.configure(XmaxLoggerOption.business)
+        XmaxLogger.setSinkForTesting { _, _, message -> logs += message }
+        try {
+            val responses = listOf(
+                response(200, successEnvelope().put("data", JSONObject().put("room_token", "private-room-token"))),
+                response(200, JSONObject().put("success", false).put("message", "Session unavailable")),
+                null,
+            )
+            for (result in responses) {
+                logs.clear()
+                val body = JSONObject().put("model", "x2.1-fix").put("provider", "vertc")
+                val service = ApiService(
+                    apiKey = "private-api-key",
+                    baseUrl = "https://api.example.test/v1",
+                    transport = RecordingTransport {
+                        body.put("model", "changed-after-serialization")
+                        result ?: throw IOException("offline")
+                    },
+                )
+
+                runCatching { service.post("/session", body) }
+
+                val message = logs.single()
+                assertTrue(message.contains("POST /session"))
+                assertTrue(message.contains("│  {\n"))
+                assertTrue(message.contains("│    \"model\": \"x2.1-fix\""))
+                assertTrue(message.contains("│    \"provider\": \"vertc\""))
+                assertTrue(message.contains("│  }\n"))
+                val durationStart = message.indexOf(XmaxLogger.localized("耗时：", "Duration: "))
+                val requestStart = message.indexOf(XmaxLogger.localized("请求：", "Request: "))
+                val responseStart = message.indexOf(XmaxLogger.localized("响应：", "Response: "))
+                assertTrue(durationStart >= 0 && requestStart > durationStart)
+                assertTrue(responseStart > message.indexOf("│  }\n"))
+                val responseLog = message.substring(responseStart)
+                when (result) {
+                    responses[0] -> {
+                        assertTrue(responseLog.contains("\"success\": true"))
+                        assertTrue(responseLog.contains("\"room_token\": \"***\""))
+                    }
+                    responses[1] -> {
+                        assertTrue(responseLog.contains("\"success\": false"))
+                        assertTrue(responseLog.contains("\"message\": \"Session unavailable\""))
+                    }
+                    else -> assertTrue(responseLog.contains("offline"))
+                }
+                assertFalse(message.contains("changed-after-serialization"))
+                assertFalse(message.contains("private-api-key"))
+                assertFalse(message.contains("private-room-token"))
+            }
+        } finally {
+            XmaxLogger.configure(XmaxLoggerOption.none)
+            XmaxLogger.setSinkForTesting(null)
+        }
+    }
+
+    @Test
+    public fun `heartbeat logs show sent parameters before both HTTP and network failure responses`() = runTest {
         val logs = mutableListOf<String>()
         XmaxLogger.configure(XmaxLoggerOption.business)
         XmaxLogger.setSinkForTesting { _, _, message -> logs += message }
@@ -53,7 +111,10 @@ public class ApiServiceTest {
 
                 val message = logs.single()
                 assertTrue(message.contains("PUT /session/id/heartbeat"))
-                assertFalse(message.contains("firstHeartbeatGraceSeconds"))
+                val requestPosition = message.indexOf("\"firstHeartbeatGraceSeconds\": 10")
+                assertTrue(requestPosition >= 0)
+                assertTrue(message.indexOf(XmaxLogger.localized("响应：", "Response: ")) > requestPosition)
+                assertFalse(message.contains("\"firstHeartbeatGraceSeconds\": 99"))
                 assertFalse(message.contains("private-api-key"))
                 assertFalse(message.contains("X-Api-Key"))
                 assertFalse(message.contains("Authorization"))
@@ -268,21 +329,95 @@ public class ApiServiceTest {
     }
 
     @Test
-    public fun `API log message contains metadata without authentication or body`() {
+    public fun `API logs expand both bodies and close the tree on the last response line`() {
+        val response = response(201, JSONObject().put("success", true))
         val message = ApiLogger.responseMessage(
             method = ApiMethod.POST,
             path = "/session",
-            statusCode = 201,
-            bodyByteCount = 128,
+            requestBody = """{"model":"x2.1-fix"}""",
+            response = response,
             durationMs = 42,
         )
 
         assertTrue(message.contains("POST /session"))
         assertTrue(message.contains("201"))
         assertTrue(message.contains("42 ms"))
-        assertTrue(message.contains("128 bytes"))
+        assertTrue(message.contains("│  {\n│    \"model\": \"x2.1-fix\"\n│  }\n"))
+        val responseLabel = XmaxLogger.localized("响应：", "Response: ")
+        assertTrue(message.endsWith("├─ $responseLabel${response.body.size} bytes\n│  {\n│    \"success\": true\n└─ }"))
         assertFalse(message.contains("X-Api-Key"))
         assertFalse(message.contains("Authorization"))
+    }
+
+    @Test
+    public fun `API logs redact nested storage credentials and signed URLs`() {
+        val message = ApiLogger.responseMessage(
+            method = ApiMethod.GET,
+            path = "/cos/sts",
+            requestBody = null,
+            response = response(
+                200,
+                JSONObject(
+                    """
+                    {
+                      "data": {
+                        "credentials": {
+                          "accessKeyId": "private-access-id",
+                          "secretAccessKey": "private-secret-key",
+                          "sessionToken": "private-session-token"
+                        },
+                        "files": [{"url": "https://example.test/file?q-signature=private-signature&name=avatar"}]
+                      }
+                    }
+                    """.trimIndent(),
+                ),
+            ),
+            durationMs = 42,
+        )
+
+        assertTrue(message.contains(XmaxLogger.localized("请求：无请求体", "Request: no body")))
+        assertTrue(message.contains("\"accessKeyId\": \"***\""))
+        assertTrue(message.contains("\"secretAccessKey\": \"***\""))
+        assertTrue(message.contains("\"sessionToken\": \"***\""))
+        assertTrue(message.contains("?q-signature=***&name=avatar"))
+        assertFalse(message.contains("private-"))
+    }
+
+    @Test
+    public fun `API logs redact the room token in a JSON encoded model extension`() {
+        val modelExtra = """{"provider":"vertc","room_token":"private-room-token"}"""
+        val message = ApiLogger.responseMessage(
+            method = ApiMethod.POST,
+            path = "/session",
+            requestBody = """{"provider":"vertc"}""",
+            response = response(200, JSONObject().put("modelExtra", modelExtra)),
+            durationMs = 42,
+        )
+
+        assertTrue(message.contains("""\"room_token\":\"***\""""))
+        assertTrue(message.contains("""\"provider\":\"vertc\""""))
+        assertFalse(message.contains("private-room-token"))
+    }
+
+    @Test
+    public fun `API logs redact both TRTC room credentials`() {
+        val response = response(
+            200,
+            JSONObject().put(
+                "modelExtra",
+                JSONObject()
+                    .put("provider", "trtc")
+                    .put("user_sig", "private-user-sig")
+                    .put("private_map_key_with_string_room_id", "private-room-key"),
+            ),
+        )
+        val message = ApiLogger.responseMessage(ApiMethod.POST, "/session", null, response, 42)
+
+        assertTrue(message.contains("\"provider\": \"trtc\""))
+        assertTrue(message.contains("\"user_sig\": \"***\""))
+        assertTrue(message.contains("\"private_map_key_with_string_room_id\": \"***\""))
+        assertFalse(message.contains("private-user-sig"))
+        assertFalse(message.contains("private-room-key"))
     }
 
     private fun assertRuntimeHeaders(request: ApiHttpRequest) {

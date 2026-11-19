@@ -1,0 +1,447 @@
+//
+//  VeRtcRoom.kt
+//  XmaxSDK
+//
+//  Author: 翁跃庭 (Yueting Weng)
+//  GitHub: https://github.com/Xmax-AI/XmaxSDK-Android
+//
+//  Copyright (c) 2026 XMAX.AI PTE. LTD.
+//
+
+package ai.xmax.sdk.foundation.rtc.vertc
+
+import ai.xmax.sdk.XmaxError
+import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.foundation.rtc.RemoteStream
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcEventListener
+import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
+import ai.xmax.sdk.foundation.rtc.RtcQualityListener
+import ai.xmax.sdk.foundation.rtc.RtcRoom
+import com.ss.bytertc.engine.RTCRoom
+import com.ss.bytertc.engine.RTCRoomConfig
+import com.ss.bytertc.engine.UserInfo
+import com.ss.bytertc.engine.data.PublishState
+import com.ss.bytertc.engine.data.PublishStateChangeReason
+import com.ss.bytertc.engine.data.StreamInfo
+import com.ss.bytertc.engine.handler.IRTCRoomEventHandler
+import com.ss.bytertc.engine.type.ChannelProfile
+import com.ss.bytertc.engine.type.LocalStreamStats
+import com.ss.bytertc.engine.type.NetworkQualityStats
+import com.ss.bytertc.engine.type.RemoteStreamStats
+import com.ss.bytertc.engine.type.RoomState
+import com.ss.bytertc.engine.type.RoomStateChangeReason
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+
+/**
+ * Owns one room's publication map, callbacks, and outgoing room text messages.
+ *
+ * @property roomId The RTC room identifier.
+ * @property nativeRoom The native room owned by this adapter.
+ * @property events The current media and signaling receiver.
+ * @property quality The current network and media statistics receiver.
+ * @property onDestroy The callback clearing engine ownership after teardown.
+ */
+internal class VeRtcRoom(
+    private val roomId: String,
+    private val nativeRoom: RTCRoom,
+    private val events: () -> RtcEventListener?,
+    private val quality: () -> RtcQualityListener?,
+    private val onDestroy: () -> Unit,
+) : RtcRoom {
+
+    /**
+     * The native main stream ID for each remote RTC user.
+     */
+    private val streams = ConcurrentHashMap<String, String>()
+
+    /**
+     * The users currently publishing a main video stream.
+     */
+    private val videoPublishers = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Serializes native sends with leaving and destroying the room.
+     */
+    private val nativeLock = Any()
+
+    /**
+     * Whether this room still accepts events and native sends.
+     */
+    @Volatile
+    private var closed = false
+
+    /**
+     * The receiver completing join and reporting room failure.
+     */
+    @Volatile
+    private var roomListener: ((String, Boolean, String?) -> Unit)? = null
+
+    /**
+     * The background scope dispatching room messages.
+     */
+    private val sendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Orders messages and coalesces pending trajectories while retaining the VeRTC text format.
+     */
+    private val sender = RtcMessageQueue(
+        scope = sendScope,
+        send = ::sendPacket,
+        onFailure = { fail("VERTC_SEND_FAILED (${it.message})") },
+        encode = { listOf(it) },
+    )
+
+    /**
+     * Bridges the native room callbacks to the provider-independent session.
+     */
+    private val handler = object : IRTCRoomEventHandler() {
+        /**
+         * Completes room entry and reports server-enforced departure.
+         */
+        override fun onRoomStateChangedWithReason(
+            roomId: String,
+            uid: String,
+            state: RoomState,
+            reason: RoomStateChangeReason,
+        ) {
+            if (closed || roomId != this@VeRtcRoom.roomId) return
+            when {
+                state == RoomState.JOIN_SUCCESS -> roomListener?.invoke(roomId, true, reason.name)
+                reason == RoomStateChangeReason.RECONNECT -> Unit
+                reason == RoomStateChangeReason.INVALID_TOKEN || reason == RoomStateChangeReason.TOKEN_EXPIRED ->
+                    fail(reason.name)
+                else -> fail("VERTC_CONNECTION_FAILED (${reason.name})")
+            }
+        }
+
+        /**
+         * Stores the stream ID before notifying the SDK that the user has published video.
+         */
+        override fun onUserPublishStreamVideo(
+            streamId: String,
+            info: StreamInfo,
+            published: Boolean,
+        ) {
+            if (!accepts(info) || streamId.isBlank()) return
+            val userId = info.userId
+            if (published) {
+                val previous = streams.put(userId, streamId)
+                if (previous != streamId) removeVideoPublisher(userId)
+                if (videoPublishers.add(userId)) {
+                    events()?.onRemoteVideoPublished(RemoteStream(roomId, userId), true)
+                }
+            } else if (streams[userId] == streamId) {
+                removeVideoPublisher(userId)
+            }
+        }
+
+        /**
+         * Records an audio-first publication so that operations can resolve its native stream ID.
+         */
+        override fun onUserPublishStreamAudio(
+            streamId: String,
+            info: StreamInfo,
+            published: Boolean,
+        ) {
+            if (published && accepts(info) && streamId.isNotBlank()) streams.putIfAbsent(info.userId, streamId)
+        }
+
+        /**
+         * Clears a publication when its user leaves before the video-unpublish callback arrives.
+         */
+        override fun onUserLeave(uid: String, reason: Int) {
+            if (!closed) removeVideoPublisher(uid)
+        }
+
+        /**
+         * Reports an asynchronous failure to publish local video.
+         */
+        override fun onVideoPublishStateChanged(
+            streamId: String?,
+            info: StreamInfo?,
+            state: PublishState,
+            reason: PublishStateChangeReason,
+        ) = handlePublishState(state, reason)
+
+        /**
+         * Reports an asynchronous failure to publish local audio.
+         */
+        override fun onAudioPublishStateChanged(
+            streamId: String?,
+            info: StreamInfo?,
+            state: PublishState,
+            reason: PublishStateChangeReason,
+        ) = handlePublishState(state, reason)
+
+        /**
+         * Forwards publication rejections while permitting normal unpublish transitions.
+         */
+        private fun handlePublishState(
+            state: PublishState,
+            reason: PublishStateChangeReason,
+        ) {
+            if (state == PublishState.UNPUBLISHED && reason != PublishStateChangeReason.UNPUBLISH &&
+                reason != PublishStateChangeReason.PUBLISH
+            ) {
+                fail("VERTC_CONNECTION_FAILED (${reason.name})")
+            }
+        }
+
+        /**
+         * Receives realtime room broadcasts, including responses from the generation service.
+         */
+        override fun onRoomMessageReceived(
+            messageId: Long,
+            uid: String,
+            message: String,
+        ) = dispatchMessage(uid, message)
+
+        /**
+         * Receives realtime replies sent directly to the session user.
+         */
+        override fun onUserMessageReceived(
+            messageId: Long,
+            uid: String,
+            message: String,
+        ) = dispatchMessage(uid, message)
+
+        /**
+         * Reports the connection quality as measured by the local RTC engine.
+         */
+        override fun onNetworkQuality(
+            local: NetworkQualityStats?,
+            remote: Array<out NetworkQualityStats>?,
+        ) {
+            if (!closed && local != null) quality()?.onNetworkQuality(
+                VeRtcQualityConverter.convertLevel(local.txQuality),
+                VeRtcQualityConverter.convertLevel(local.rxQuality),
+            )
+        }
+
+        /**
+         * Reports uplink video statistics from the current room.
+         */
+        override fun onLocalStreamStats(
+            streamId: String,
+            info: StreamInfo,
+            stats: LocalStreamStats,
+        ) {
+            if (!accepts(info)) return
+            val video = stats.videoStats ?: return
+            quality()?.onUplinkVideoStatistics(
+                VeRtcQualityConverter.uplinkVideoStatistics(video),
+            )
+        }
+
+        /**
+         * Reports downlink video statistics for the current publisher.
+         */
+        override fun onRemoteStreamStats(
+            streamId: String,
+            info: StreamInfo,
+            stats: RemoteStreamStats,
+        ) {
+            val stream = resolveVideoEventStream(streamId, info) ?: return
+            val video = stats.videoStats ?: return
+            quality()?.onDownlinkVideoStatistics(
+                VeRtcQualityConverter.downlinkVideoStatistics(stream.userId, video),
+            )
+        }
+    }
+
+    /**
+     * Installs the native handler before entering the room.
+     */
+    override fun setEventListener(
+        listener: (String, Boolean, String?) -> Unit,
+    ): Int {
+        roomListener = listener
+        return nativeRoom.setRTCRoomEventHandler(handler)
+    }
+
+    /**
+     * Joins with manual publishing and subscription to avoid unrelated streams and device capture.
+     */
+    override fun join(
+        configuration: RoomJoinConfiguration,
+    ): Int = nativeRoom.joinRoom(
+        configuration.token,
+        UserInfo.create(configuration.userId, ""),
+        true,
+        RTCRoomConfig(ChannelProfile.CHANNEL_PROFILE_COMMUNICATION, false, false, false, false),
+    )
+
+    /**
+     * Stops signaling and leaves the native RTC room.
+     */
+    override fun leave(): Int {
+        stopCallbacks()
+        return synchronized(nativeLock) { nativeRoom.leaveRoom() }
+    }
+
+    /**
+     * Updates publication of externally supplied video.
+     */
+    override fun publishLocalVideo(publish: Boolean): Int = nativeRoom.publishStreamVideo(publish)
+
+    /**
+     * Updates publication of externally supplied PCM.
+     */
+    override fun publishLocalAudio(publish: Boolean): Int = nativeRoom.publishStreamAudio(publish)
+
+    /**
+     * Updates video subscription for the user's current native stream ID.
+     */
+    override fun subscribeRemoteVideo(
+        userId: String,
+        subscribe: Boolean,
+    ): Int = streams[userId]?.let { nativeRoom.subscribeStreamVideo(it, subscribe) } ?: missingStream(subscribe)
+
+    /**
+     * Updates audio subscription for the user's current native stream ID.
+     */
+    override fun subscribeRemoteAudio(
+        userId: String,
+        subscribe: Boolean,
+    ): Int = streams[userId]?.let { nativeRoom.subscribeStreamAudio(it, subscribe) } ?: missingStream(subscribe)
+
+    /**
+     * Retains the business user ID across renderer registrations and native stream replacement.
+     */
+    override fun resolveRemoteStreamId(userId: String): String = userId
+
+    /**
+     * Returns the current native stream ID for a user.
+     */
+    internal fun nativeStreamId(userId: String): String? = streams[userId]
+
+    /**
+     * Filters stream events to current main video from this room.
+     */
+    internal fun resolveVideoEventStream(
+        streamId: String,
+        info: StreamInfo,
+    ): RemoteStream? = if (accepts(info) && streams[info.userId] == streamId) {
+        RemoteStream(roomId, info.userId)
+    } else {
+        null
+    }
+
+    /**
+     * Checks the room, user, and native stream ID for a remote PCM callback.
+     */
+    internal fun isAudioStream(
+        streamId: String,
+        info: StreamInfo,
+        userId: String,
+    ): Boolean = accepts(info) && info.userId == userId && streams[userId] == streamId
+
+    /**
+     * Sends one text message using the realtime service's unfragmented VeRTC wire format.
+     */
+    override fun sendRoomMessage(
+        message: String,
+        replacingPendingMessage: String?,
+        reportFailure: Boolean,
+    ): Deferred<Unit> {
+        if (message.toByteArray(Charsets.UTF_8).size > 64 * 1024) {
+            throw XmaxError(XmaxErrorCode.INVALID_CONFIGURATION, "Volcengine RTC room messages support up to 64 KiB")
+        }
+        return sender.enqueue(message, replacingPendingMessage, reportFailure)
+    }
+
+    /**
+     * Discards queued text messages matching the coalescing key.
+     */
+    override fun discardPendingMessages(key: String?) = sender.discardPendingMessages(key)
+
+    /**
+     * Waits for queued messages to be submitted to the native transport.
+     */
+    override suspend fun awaitPendingMessages() = sender.flush()
+
+    /**
+     * Releases the native room after in-flight native sends have unwound.
+     */
+    override fun destroy() {
+        stopCallbacks()
+        try {
+            synchronized(nativeLock) { nativeRoom.destroy() }
+        } finally {
+            streams.clear()
+            videoPublishers.clear()
+            roomListener = null
+            onDestroy()
+        }
+    }
+
+    /**
+     * Resumes the room state handler after a terminal error.
+     */
+    internal fun fail(reason: String) {
+        if (!closed) roomListener?.invoke(roomId, false, reason)
+    }
+
+    /**
+     * Filters events from another room and non-main screen streams.
+     */
+    private fun accepts(info: StreamInfo): Boolean =
+        !closed && info.roomId == roomId && !info.userId.isNullOrBlank() && !info.isScreen
+
+    /**
+     * Emits the end of a video publication once even if RTC reports both departure and unpublish.
+     *
+     * @param userId The user whose publication ended.
+     */
+    private fun removeVideoPublisher(userId: String) {
+        if (videoPublishers.remove(userId)) {
+            events()?.onRemoteVideoPublished(RemoteStream(roomId, userId), false)
+        }
+    }
+
+    /**
+     * Treats an already removed stream as successfully unsubscribed.
+     */
+    private fun missingStream(subscribe: Boolean): Int = if (subscribe) -1 else 0
+
+    /**
+     * Forwards native text messages with the SDK's room and user identity.
+     */
+    private fun dispatchMessage(
+        userId: String,
+        message: String,
+    ) {
+        if (!closed && userId.isNotBlank()) {
+            events()?.onUserMessageReceived(RemoteStream(roomId, userId), message)
+        }
+    }
+
+    /**
+     * Cancels pending messages and drops callbacks from the departing room.
+     */
+    private fun stopCallbacks() {
+        closed = true
+        sender.close()
+        sendScope.cancel()
+    }
+
+    /**
+     * Submits a message and reports immediate VeRTC rejections.
+     *
+     * @param packet The queued UTF-8 room message.
+     */
+    private fun sendPacket(packet: ByteArray) {
+        val messageId = synchronized(nativeLock) {
+            if (closed) throw CancellationException("Volcengine RTC room was closed")
+            nativeRoom.sendRoomMessage(packet.toString(Charsets.UTF_8))
+        }
+        if (messageId <= 0L) throw veRtcError("sendRoomMessage", messageId)
+    }
+}

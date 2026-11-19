@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimeNetworkQualityListener
@@ -40,6 +41,13 @@ internal interface StreamControlling {
      * The current connection quality configuration, or null before preparation or after reset.
      */
     val qualityConfiguration: QualityConfiguration?
+
+    /**
+     * Selects the RTC provider for quality history.
+     *
+     * @param provider The provider for the current session.
+     */
+    fun setRtcProvider(provider: RtcProvider) = Unit
 
     /**
      * Prepares initial transport quality from the media baseline and model history.

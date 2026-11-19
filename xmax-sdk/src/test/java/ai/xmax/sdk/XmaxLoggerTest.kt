@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk
 
+import ai.xmax.sdk.service.network.ApiHttpResponse
 import ai.xmax.sdk.service.network.ApiLogger
 import ai.xmax.sdk.service.network.ApiMethod
 import org.junit.After
@@ -122,14 +123,18 @@ public class XmaxLoggerTest {
             ),
         )
         assertEquals("Reason: ", XmaxLogger.localized("原因：", "Reason: "))
-        val globalMessage = ApiLogger.responseMessage(ApiMethod.GET, "/health", 200, 16, 12)
+        val response = ApiHttpResponse(200, """{"success":true}""".toByteArray())
+        val globalMessage = ApiLogger.responseMessage(ApiMethod.GET, "/health", null, response, 12)
+        assertTrue(globalMessage.contains("Request: no body"))
         assertTrue(globalMessage.contains("Status: 200"))
         assertTrue(globalMessage.contains("Duration: 12 ms"))
+        assertTrue(globalMessage.contains("Response: "))
         assertFalse(globalMessage.contains("状态："))
 
         XmaxClient(XmaxConfiguration(apiKey = "key"))
         assertEquals("原因：", XmaxLogger.localized("原因：", "Reason: "))
-        assertTrue(ApiLogger.responseMessage(ApiMethod.GET, "/health", 200, 16, 12).contains("状态：200"))
+        val chinaMessage = ApiLogger.responseMessage(ApiMethod.GET, "/health", null, response, 12)
+        assertTrue(chinaMessage.contains("状态：200"))
     }
 
     private data class LogEntry(

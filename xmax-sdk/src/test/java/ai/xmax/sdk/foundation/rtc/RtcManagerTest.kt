@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.RtcProvider
 import org.junit.Assert.assertNull
 
 import ai.xmax.sdk.UplinkVideoStatistics
@@ -991,7 +992,7 @@ private class FakeRtcEngineManager(
     engine: RtcPlatform,
     private val acquireError: Throwable? = null,
 ) : RtcEngineManager(
-    makeEngine = { engine },
+    makeEngine = { _, _ -> engine },
     destroyEngine = {},
 ) {
     private val lease = RtcEngineLease(id = UUID.randomUUID(), engine = engine)
@@ -1000,7 +1001,7 @@ private class FakeRtcEngineManager(
         private set
     val releasedLeases = mutableListOf<RtcEngineLease>()
 
-    override suspend fun acquire(): RtcEngineLease {
+    override suspend fun acquire(provider: RtcProvider, appId: String): RtcEngineLease {
         acquireCount += 1
         acquireError?.let { throw it }
         return lease

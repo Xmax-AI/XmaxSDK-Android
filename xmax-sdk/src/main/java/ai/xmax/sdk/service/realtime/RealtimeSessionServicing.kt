@@ -31,11 +31,14 @@ internal interface RealtimeSessionServicing {
      * Sends an immediate first heartbeat, then repeats periodically, replacing the previous task.
      *
      * @param sessionId The server session identifier.
+     * @param firstHeartbeatGraceSeconds The grace period sent with the first heartbeat, in seconds.
+     * @param onRenewed Receives the session snapshot when a heartbeat succeeds.
      * @param onFailure Receives the session identifier and error when renewal fails.
      */
     fun startHeartbeat(
         sessionId: String,
         firstHeartbeatGraceSeconds: Int,
+        onRenewed: (RealtimeSession) -> Unit = {},
         onFailure: RealtimeSessionHeartbeatFailureHandler,
     )
 

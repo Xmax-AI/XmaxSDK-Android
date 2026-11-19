@@ -43,4 +43,16 @@ class RoomMessageCodecTest {
         packets.drop(1).forEach { assertNull(receiver.decode("a", it)) }
         assertNull(receiver.decode("a", "invalid"))
     }
+
+    @Test
+    fun `TRTC fragments use their own event and preserve escaped UTF-8 across reordered packets`() {
+        val message = JSONObject().put("event", "start").put("prompt", "中文😀\\\"".repeat(400)).toString()
+        val codec = RoomMessageCodec("__trtc_chunk__")
+        val packets = codec.encode(message)
+
+        assertTrue(packets.size > 1)
+        assertTrue(packets.all { JSONObject(it).getString("event") == "__trtc_chunk__" })
+        assertTrue(packets.all { it.toByteArray(Charsets.UTF_8).size <= 800 })
+        assertEquals(listOf(message), packets.reversed().mapNotNull { codec.decode("bot", it) })
+    }
 }

@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoContentMode
@@ -22,9 +23,15 @@ import kotlinx.coroutines.Deferred
 internal interface RtcManaging {
 
     /**
-     * Initializes the RTC engine without acquiring another lease on repeated calls.
+     * Initializes the engine for the provider returned by the session service.
+     *
+     * @param provider The session's RTC provider.
+     * @param appId The provider application ID.
      */
-    suspend fun initialize()
+    suspend fun initialize(
+        provider: RtcProvider = RtcProvider.AGORA,
+        appId: String = RtcEngineManager.DEFAULT_APP_ID,
+    )
 
     /**
      * Leaves the room and destroys the RTC engine; repeated calls are safe.

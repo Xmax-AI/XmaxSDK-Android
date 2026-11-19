@@ -58,6 +58,7 @@ internal class ApiService(
     ): JSONObject {
         validateConfiguration()
         val runtime = RuntimeInfo.current
+        val requestBody = body?.toString()
         val request = ApiHttpRequest(
             method = method,
             url = resolveUrl(path),
@@ -70,7 +71,7 @@ internal class ApiService(
                 "X-SDK-Version" to runtime.sdkVersion,
                 "X-Device-Model" to runtime.deviceModel,
             ),
-            body = body?.toString()?.toByteArray(Charsets.UTF_8),
+            body = requestBody?.toByteArray(Charsets.UTF_8),
             connectTimeoutMs = timeoutMs,
             readTimeoutMs = timeoutMs,
         )
@@ -82,10 +83,11 @@ internal class ApiService(
             error: XmaxError,
         ) {
             ApiLogger.logFailure(
-                method,
-                path,
-                error,
-                durationMs(startedAt),
+                method = method,
+                path = path,
+                requestBody = requestBody,
+                error = error,
+                durationMs = durationMs(startedAt),
             )
             throw error
         } catch (
@@ -102,10 +104,11 @@ internal class ApiService(
                 cause = error,
             )
             ApiLogger.logFailure(
-                method,
-                path,
-                resolvedError,
-                durationMs(startedAt),
+                method = method,
+                path = path,
+                requestBody = requestBody,
+                error = resolvedError,
+                durationMs = durationMs(startedAt),
             )
             throw resolvedError
         } catch (
@@ -118,10 +121,11 @@ internal class ApiService(
                 cause = error,
             )
             ApiLogger.logFailure(
-                method,
-                path,
-                resolvedError,
-                durationMs(startedAt),
+                method = method,
+                path = path,
+                requestBody = requestBody,
+                error = resolvedError,
+                durationMs = durationMs(startedAt),
             )
             throw resolvedError
         }
@@ -132,8 +136,8 @@ internal class ApiService(
                 ApiLogger.logResponse(
                     method = method,
                     path = path,
-                    statusCode = response.statusCode,
-                    bodyByteCount = response.body.size,
+                    requestBody = requestBody,
+                    response = response,
                     durationMs = durationMs(startedAt),
                     successful = true,
                 )
@@ -144,8 +148,8 @@ internal class ApiService(
             ApiLogger.logResponse(
                 method = method,
                 path = path,
-                statusCode = response.statusCode,
-                bodyByteCount = response.body.size,
+                requestBody = requestBody,
+                response = response,
                 durationMs = durationMs(startedAt),
                 successful = false,
             )

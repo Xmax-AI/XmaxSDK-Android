@@ -73,6 +73,8 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("io.agora.rtc:full-rtc-basic:4.6.4")
+    compileOnly("com.volcengine:VolcEngineRTC:${providers.gradleProperty("VERTC_VERSION").get()}")
+    compileOnly("com.tencent.liteav:LiteAVSDK_TRTC:${providers.gradleProperty("TRTC_VERSION").get()}")
     implementation("com.qcloud.cos:cos-android-lite-nobeacon:5.9.52")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
@@ -81,6 +83,8 @@ dependencies {
     testImplementation("org.json:json:20260814")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("com.volcengine:VolcEngineRTC:${providers.gradleProperty("VERTC_VERSION").get()}")
+    androidTestImplementation("com.tencent.liteav:LiteAVSDK_TRTC:${providers.gradleProperty("TRTC_VERSION").get()}")
 }
 
 mavenPublishing {

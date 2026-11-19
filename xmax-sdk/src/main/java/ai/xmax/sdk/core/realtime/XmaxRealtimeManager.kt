@@ -871,20 +871,23 @@ internal class XmaxRealtimeManager(
 
         try {
             if (resetGeneration) generationManager.reset()
-            mediaController.prepareCameraConnection()
-            token.ensureCurrent()
-            connectionManager.prepareQuality(
-                videoFormat,
-                options,
-                publishLocalMedia = mediaController.networkVideoReference == null,
-            )
-            mediaController.startMicrophoneCapture()
-            token.ensureCurrent()
+            val publishLocalMedia = mediaController.networkVideoReference == null
             val remote = connectionManager.connect(
                 options.model,
                 videoFormat,
                 mediaController.hasAudio,
-                publishLocalMedia = mediaController.networkVideoReference == null,
+                publishLocalMedia = publishLocalMedia,
+                beforeJoin = { connection ->
+                    mediaController.prepareConnection(connection)
+                    token.ensureCurrent()
+                    streamController.setRtcProvider(connection.provider)
+                    connectionManager.prepareQuality(
+                        videoFormat,
+                        options,
+                        publishLocalMedia,
+                    )
+                    mediaController.startMicrophoneCapture()
+                },
                 isCurrent = { try { token.ensureCurrent(); true } catch (
                     _: CancellationException,
                 ) { false } },
@@ -912,7 +915,7 @@ internal class XmaxRealtimeManager(
             cleanupAfterFailure(
                 error,
                 { connectionManager.disconnect() },
-                { mediaController.stopMicrophoneCapture() },
+                { mediaController.stopConnection() },
             )
             throw error
         }

@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream
 
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.cleanupResources
 import ai.xmax.sdk.cleanupAfterFailure
 import kotlinx.coroutines.currentCoroutineContext
@@ -120,6 +121,13 @@ internal class StreamController(
      */
     override val qualityConfiguration: QualityConfiguration?
         get() = qualityController.qualityConfiguration
+
+    /**
+     * Selects the RTC provider for quality history.
+     *
+     * @param provider The provider for the current session.
+     */
+    override fun setRtcProvider(provider: RtcProvider) = qualityController.setRtcProvider(provider)
 
     /**
      * Prepares independent transport levels from media dimensions and saved history.

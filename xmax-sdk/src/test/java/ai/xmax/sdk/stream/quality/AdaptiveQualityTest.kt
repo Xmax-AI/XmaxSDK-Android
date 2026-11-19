@@ -148,7 +148,7 @@ class AdaptiveQualityTest {
     @Test
     fun `history validates stored levels and separates directions with safe storage fallback`() {
         val timestamp = System.currentTimeMillis()
-        val stored = mutableMapOf("uplink" to QualityHistory.Entry(99, timestamp), "downlink" to QualityHistory.Entry(4, timestamp))
+        val stored = mutableMapOf("agora:uplink" to QualityHistory.Entry(99, timestamp), "agora:downlink" to QualityHistory.Entry(4, timestamp))
         val history = QualityHistory(stored::get, { key, entry -> stored[key] = entry })
         assertEquals(2, history.read(false))
         assertEquals(4, history.read(true))
@@ -160,6 +160,18 @@ class AdaptiveQualityTest {
         assertEquals(2, unavailable.read(false))
         unavailable.write(false, 5)
         assertEquals(5, unavailable.read(false))
+    }
+
+    @Test
+    fun `history does not carry Agora levels into VeRTC`() {
+        val stored = mutableMapOf<String, QualityHistory.Entry>()
+        val history = QualityHistory(stored::get, { key, entry -> stored[key] = entry }, now = { 1_000L })
+        history.write(downlink = false, level = 4)
+        history.setProvider(ai.xmax.sdk.RtcProvider.VERTC)
+        assertEquals(2, history.read(downlink = false))
+        history.write(downlink = false, level = 5)
+        history.setProvider(ai.xmax.sdk.RtcProvider.AGORA)
+        assertEquals(4, history.read(downlink = false))
     }
 
     @Test

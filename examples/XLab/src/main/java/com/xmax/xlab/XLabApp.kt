@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import ai.xmax.sdk.RealtimeModel
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.XmaxEnvironment
 import com.xmax.xlab.modules.xlfeed.XLabFeedAction
 import com.xmax.xlab.modules.xlfeed.FeedScreen
@@ -69,6 +70,7 @@ public fun XLabApp() {
     var apiKey by remember { mutableStateOf(apiKeyStore.load()) }
     var language by remember { mutableStateOf(languageStore.load()) }
     var selectedModel by remember { mutableStateOf(realtimeModelStore.load()) }
+    var selectedProvider by remember { mutableStateOf<RtcProvider?>(realtimeModelStore.loadProvider()) }
     val environment = xLabEnvironment(language)
     val feedScrollState = rememberScrollState()
     var destination by rememberSaveable { mutableStateOf(XLabDestination.FEED) }
@@ -125,6 +127,7 @@ public fun XLabApp() {
                 apiKey = apiKey,
                 language = language,
                 selectedModel = selectedModel,
+                selectedProvider = selectedProvider,
                 scrollState = feedScrollState,
                 isVisible = destination == XLabDestination.FEED,
                 onApiKeyChange = {
@@ -138,6 +141,10 @@ public fun XLabApp() {
                 onModelChange = {
                     selectedModel = it
                     realtimeModelStore.save(it)
+                },
+                onProviderChange = {
+                    selectedProvider = it
+                    realtimeModelStore.saveProvider(it)
                 },
                 onAction = action@{ action ->
                     if (action != XLabFeedAction.API_KEYS && apiKey.isBlank()) {
@@ -198,6 +205,7 @@ public fun XLabApp() {
                     apiKey = apiKey,
                     environment = environment,
                     model = selectedModel,
+                    provider = selectedProvider,
                     source = realtimeMediaUri?.let { uriValue ->
                         when (realtimeSourceKind) {
                             RealtimeMediaKind.VIDEO -> RealtimeSource.Video(Uri.parse(uriValue))

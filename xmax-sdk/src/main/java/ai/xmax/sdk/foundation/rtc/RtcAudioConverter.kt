@@ -15,7 +15,7 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 
 /**
- * Validates 48 kHz mono PCM16LE for Agora external audio.
+ * Validates 48 kHz mono PCM16LE for external RTC audio.
  */
 internal object RtcAudioConverter {
 

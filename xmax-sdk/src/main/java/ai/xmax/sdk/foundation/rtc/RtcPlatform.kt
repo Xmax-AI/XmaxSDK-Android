@@ -22,6 +22,11 @@ import kotlinx.coroutines.Deferred
 internal interface RtcPlatform {
 
     /**
+     * Releases the process-wide native engine after its room is destroyed.
+     */
+    fun destroyEngine() = Unit
+
+    /**
      * Applies the uplink encoder configuration.
      *
      * @param configuration Uplink dimensions, frame rate, bitrate, and encoding preference.

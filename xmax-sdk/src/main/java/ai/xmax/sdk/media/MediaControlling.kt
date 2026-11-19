@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.media
 
+import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.RealtimeCamera
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
@@ -138,19 +139,23 @@ internal interface MediaControlling : InteractionControlling {
     )
 
     /**
-     * Prepares RTC custom tracks for an SDK-owned camera before configuring and publishing its stream.
+     * Prepares the session's RTC engine and custom tracks before publishing.
+     *
+     * @param connection The credentials selecting the RTC provider and application ID.
      */
-    suspend fun prepareCameraConnection() = Unit
+    suspend fun prepareConnection(
+        connection: RealtimeSessionConnection,
+    ) = Unit
+
+    /**
+     * Stops session capture and releases the RTC engine while keeping local preview available.
+     */
+    suspend fun stopConnection()
 
     /**
      * Starts microphone capture for the current camera source.
      */
     suspend fun startMicrophoneCapture()
-
-    /**
-     * Stops microphone capture for the current camera source.
-     */
-    suspend fun stopMicrophoneCapture()
 
     /**
      * Stops the local camera stream.

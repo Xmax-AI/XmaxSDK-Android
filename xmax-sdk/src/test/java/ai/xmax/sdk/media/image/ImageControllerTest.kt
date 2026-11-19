@@ -18,8 +18,6 @@ import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.foundation.media.image.DecodedImage
 import ai.xmax.sdk.render.video.VideoRenderRegistry
-import ai.xmax.sdk.stream.room.RtcManagingCall
-import ai.xmax.sdk.stream.room.RtcManagingStub
 import android.graphics.Bitmap
 import android.net.Uri
 import kotlinx.coroutines.test.runTest
@@ -31,10 +29,9 @@ import org.junit.Test
 
 class ImageControllerTest {
     @Test
-    fun `image stream uses external source and registers reusable preview`() = runTest {
-        val rtc = RtcManagingStub()
+    fun `image stream registers reusable preview`() = runTest {
         val source = ImageSourceStub()
-        val controller = ImageController(rtc, source)
+        val controller = ImageController(source)
 
         val stream = controller.createLocalImageStream(
             imageData = byteArrayOf(1, 2, 3),
@@ -43,7 +40,6 @@ class ImageControllerTest {
         assertEquals("stream-local", stream.id)
         assertEquals(source.prepared.first, stream.videoTrack?.videoFormat)
         assertTrue(source.started)
-        assertTrue(RtcManagingCall.UseExternalVideoSource in rtc.calls)
         assertNotNull(stream.videoTrack?.let(VideoRenderRegistry::binding))
 
         controller.stopLocalImageStream()

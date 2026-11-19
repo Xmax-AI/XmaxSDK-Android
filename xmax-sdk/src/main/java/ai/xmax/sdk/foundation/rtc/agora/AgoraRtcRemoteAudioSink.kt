@@ -1,5 +1,5 @@
 //
-//  RtcRemoteAudioSink.kt
+//  AgoraRtcRemoteAudioSink.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -8,8 +8,10 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
 import io.agora.rtc2.IAudioFrameObserver
 import io.agora.rtc2.audio.AudioParams
 import java.nio.ByteBuffer
@@ -19,7 +21,7 @@ import java.nio.ByteBuffer
  *
  * @property listenerProvider The active PCM receiver resolver for a channel and publisher.
  */
-internal class RtcRemoteAudioSink(
+internal class AgoraRtcRemoteAudioSink(
     private val listenerProvider: (String, Int) -> RtcRemoteAudioFrameListener?,
 ) : IAudioFrameObserver {
 

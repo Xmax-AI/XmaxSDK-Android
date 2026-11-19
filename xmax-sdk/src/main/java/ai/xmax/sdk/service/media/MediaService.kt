@@ -83,8 +83,11 @@ internal class MediaService(
             it.width,
             it.height,
         ) }
-        if (source == RealtimeMediaSource.CAMERA && buckets.isNotEmpty()) {
-            if (size !in buckets) {
+        val pixelLimits = model.minimumInputPixels..model.maximumInputPixels
+        if (source == RealtimeMediaSource.CAMERA) {
+            if (buckets.isNotEmpty()) {
+                if (size in buckets) return size
+
                 val supportedSizes = buckets.joinToString { "${it.width}×${it.height}" }
                 throw XmaxError(
                     code = XmaxErrorCode.INVALID_CONFIGURATION,
@@ -92,10 +95,21 @@ internal class MediaService(
                         "${size.width}×${size.height}. Supported resolutions: $supportedSizes",
                 )
             }
+
+            val pixels = size.width.toLong() * size.height
+            val alignment = model.inputSizeAlignment
+            if (pixels in pixelLimits.first.toLong()..pixelLimits.last.toLong() &&
+                size.width % alignment == 0 && size.height % alignment == 0
+            ) return size
+
+            throw XmaxError(
+                code = XmaxErrorCode.INVALID_CONFIGURATION,
+                message = "Model ${model.id} requires camera dimensions divisible by $alignment " +
+                    "and a pixel area in ${pixelLimits.first}..${pixelLimits.last}",
+            )
         }
 
         val pixels = size.width.toDouble() * size.height
-        val pixelLimits = model.minimumInputPixels..model.maximumInputPixels
         val targetPixels = pixels.coerceIn(
             pixelLimits.first.toDouble(),
             pixelLimits.last.toDouble(),

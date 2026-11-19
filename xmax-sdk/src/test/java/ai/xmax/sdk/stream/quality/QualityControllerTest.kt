@@ -80,7 +80,7 @@ public class QualityControllerTest {
         val history = QualityHistory(
             readValue = { direction ->
                 reads++
-                QualityHistory.Entry(if (direction == "uplink") 2 else 4, 1_000L)
+                QualityHistory.Entry(if (direction == "agora:uplink") 2 else 4, 1_000L)
             },
             writeValue = { _, _ -> writes++ },
             now = { 1_000L },

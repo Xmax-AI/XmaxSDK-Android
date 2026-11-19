@@ -22,6 +22,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://artifact.bytedance.com/repository/Volcengine/") {
+            content { includeModule("com.volcengine", "VolcEngineRTC") }
+        }
+        maven("https://developer.huawei.com/repo/") {
+            content { includeModule("com.huawei.multimedia", "audiokit") }
+        }
     }
 }
 

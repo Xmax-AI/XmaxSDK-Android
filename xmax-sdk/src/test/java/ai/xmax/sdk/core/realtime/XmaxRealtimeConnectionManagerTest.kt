@@ -98,6 +98,33 @@ class XmaxRealtimeConnectionManagerTest {
     }
 
     @Test
+    fun `heartbeat replaces matching TRTC credentials without reopening the room`() = runTest {
+        val service = SessionServiceStub().apply { provider = RtcProvider.TRTC }
+        val stream = StreamControllerStub()
+        val manager = XmaxRealtimeConnectionManager(service, InteractionControllerStub(), RenderControllerStub(), stream)
+        manager.connect(
+            model = RealtimeModel.X2_1_FIX,
+            videoFormat = RealtimeVideoFormat(1080, 1920, 24),
+            includeLocalAudio = false,
+            isCurrent = { true },
+            onHeartbeatFailure = { _, _ -> },
+        )
+        val session = checkNotNull(manager.currentSession)
+        val original = checkNotNull(session.connection)
+        manager.startHeartbeat(session.id)
+
+        val renew = checkNotNull(service.onRenewed)
+        val updated = original.copy(token = "renewed-sig", privateMapKey = "renewed-key")
+        renew(session.copy(connection = updated.copy(roomId = "another-room")))
+        assertEquals(original, manager.currentSession?.connection)
+
+        renew(session.copy(connection = updated))
+        assertEquals(updated, manager.currentSession?.connection)
+        assertFalse(stream.disconnected)
+        manager.disconnect()
+    }
+
+    @Test
     fun `heartbeat starts across clock boundary cases`() = runTest {
         for ((elapsed, expected) in listOf(0L to 0, 1L to 1, 1_000_000_000L to 1, 1_000_000_001L to 2)) {
             var now = 0L
@@ -203,6 +230,8 @@ private class SessionServiceStub(
     val heartbeatCalls = mutableListOf<Pair<String, Int>>()
     val closedSessionIds = mutableListOf<String>()
     var modelId = "model-instance-1"
+    var provider = RtcProvider.AGORA
+    var onRenewed: ((RealtimeSession) -> Unit)? = null
 
     override suspend fun createSession(model: RealtimeModel): RealtimeSession = RealtimeSession(
         id = "session-id",
@@ -214,6 +243,7 @@ private class SessionServiceStub(
             userId = "user-id",
             token = "room-token",
             botName = "bot-id",
+            provider = provider,
         ),
         closeReason = null,
     ).also { onCreate() }
@@ -221,9 +251,11 @@ private class SessionServiceStub(
     override fun startHeartbeat(
         sessionId: String,
         firstHeartbeatGraceSeconds: Int,
+        onRenewed: (RealtimeSession) -> Unit,
         onFailure: RealtimeSessionHeartbeatFailureHandler,
     ) {
         heartbeatStarted = true
+        this.onRenewed = onRenewed
         heartbeatCalls += sessionId to firstHeartbeatGraceSeconds
     }
 

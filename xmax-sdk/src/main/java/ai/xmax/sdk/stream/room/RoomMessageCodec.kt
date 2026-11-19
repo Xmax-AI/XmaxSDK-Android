@@ -14,9 +14,13 @@ import java.util.UUID
 import org.json.JSONObject
 
 /**
- * Fragments `__agora_chunk__` messages within the JSON-escaped UTF-8 packet budget.
+ * Fragments room messages within the JSON-escaped UTF-8 packet budget.
+ *
+ * @property chunkEvent The provider's transport event name for a fragment.
  */
-internal class RoomMessageCodec {
+internal class RoomMessageCodec(
+    private val chunkEvent: String = "__agora_chunk__",
+) {
 
     /**
      * The fragments and integrity metadata for one partially received message.
@@ -76,7 +80,7 @@ internal class RoomMessageCodec {
         return pieces.mapIndexed { index, data ->
             JSONObject().put(
                 "event",
-                EVENT,
+                chunkEvent,
             ).put(
                 "eventId",
                 id,
@@ -109,7 +113,7 @@ internal class RoomMessageCodec {
         if (message.toByteArray(Charsets.UTF_8).size > MAX_MESSAGE_BYTES) return null
 
         val json = runCatching { JSONObject(message) }.getOrNull() ?: return null
-        if (json.optString("event") != EVENT) return message
+        if (json.optString("event") != chunkEvent) return message
 
         val id = json.opt("eventId") as? String ?: return null
         val index = json.opt("index") as? Int ?: return null
@@ -149,14 +153,9 @@ internal class RoomMessageCodec {
     fun clear() = records.clear()
 
     /**
-     * Fragment event names and message size limits.
+     * Message size limits.
      */
     private companion object {
-
-        /**
-         * The protocol event identifying signal fragments.
-         */
-        const val EVENT = "__agora_chunk__"
 
         /**
          * The maximum reassembled message size, in bytes.

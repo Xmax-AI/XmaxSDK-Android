@@ -12,10 +12,14 @@
 package ai.xmax.sdk.stream.room
 
 import ai.xmax.sdk.RealtimeContext
+import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RealtimePoint
 import ai.xmax.sdk.RealtimeVideoFormat
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.XmaxLogger
+import ai.xmax.sdk.XmaxLoggerOption
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import kotlinx.coroutines.test.advanceTimeBy
@@ -194,7 +198,7 @@ public class RoomControllerTest {
     }
 
     @Test
-    public fun `room signal log identifies and pretty prints event`() {
+    public fun `room signal log identifies the event and closes the tree on the last JSON line`() {
         val controller = RoomController(RtcManagingStub())
 
         val message = controller.formatSignalLog(
@@ -206,7 +210,62 @@ public class RoomControllerTest {
 
         assertTrue(message.contains("Outbound Room Signaling"))
         assertTrue(message.contains("类型：start"))
-        assertTrue(message.contains("\"user_id\""))
+        assertTrue(message.contains("├─ 内容：\n│  {\n"))
+        assertTrue(message.contains("│    \"user_id\": \"user-id\""))
+        assertTrue(message.endsWith("\n└─ }"))
+    }
+
+    @Test
+    public fun `incoming signals share the room log format and Agora fragments are logged after assembly`() = runTest {
+        val logs = mutableListOf<String>()
+        XmaxLogger.configure(XmaxLoggerOption.business)
+        XmaxLogger.setSinkForTesting { _, _, message ->
+            if (message.contains("Inbound Room Signaling")) logs += message
+        }
+        try {
+            val signal = JSONObject()
+                .put("event", "video_started")
+                .put("uid", "task-id")
+                .put("url", "https://example.test/video?signature=private-signature")
+                .put("extra", "x".repeat(1_500))
+                .toString()
+            val remote = RemoteStream("room-id", "bot-user")
+
+            for (provider in RtcProvider.entries) {
+                logs.clear()
+                val rtc = RtcManagingStub()
+                val controller = RoomController(
+                    rtc,
+                    RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
+                    commandScope = backgroundScope,
+                )
+                controller.join(connection().copy(provider = provider)) {}
+                try {
+                    val receive = checkNotNull(rtc.roomMessageListener)
+                    receive(RemoteStream("room-id", "other-user"), signal)
+                    val packets = if (provider == RtcProvider.AGORA) {
+                        RoomMessageCodec().encode(signal).reversed()
+                    } else {
+                        listOf(signal)
+                    }
+                    packets.dropLast(1).forEach { receive(remote, it) }
+                    assertTrue(logs.isEmpty())
+                    receive(remote, packets.last())
+
+                    val message = logs.single()
+                    assertTrue(message.contains("├─ 类型：video_started"))
+                    assertTrue(message.contains("├─ 内容："))
+                    assertTrue(message.contains("\"uid\": \"task-id\""))
+                    assertTrue(message.contains("signature=***"))
+                    assertTrue(message.trimEnd().endsWith("└─ }"))
+                } finally {
+                    controller.leave()
+                }
+            }
+        } finally {
+            XmaxLogger.setSinkForTesting(null)
+            XmaxLogger.configure(XmaxLoggerOption.none)
+        }
     }
 
     @Test
@@ -240,32 +299,82 @@ public class RoomControllerTest {
     }
 
     @Test
-    public fun `single delivery sends every generation control once over RTC`() = runTest {
-        val rtc = RtcManagingStub()
-        val relays = mutableListOf<String>()
-        val controller = RoomController(
-            rtcManager = rtc,
-            heartbeat = RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
-            commandScope = backgroundScope,
-            relayMessage = { relays += it },
-            redundantSignalingEnabled = false,
+    public fun `models with redundancy disabled send commands once over RTC`() = runTest {
+        val cases = listOf(
+            RealtimeModel.X2_1_FLASH to RtcProvider.AGORA,
+            RealtimeModel.X2_0 to RtcProvider.VERTC,
         )
-        controller.join(connection()) {}
-        val format = RealtimeVideoFormat(704, 1280, 30)
-        controller.startGeneration("task", format, RealtimeContext("start")).await()
-        controller.changeGenerationCondition("task", format, RealtimeContext("updated")).await()
-        controller.changeTargetSize("task", format) {}.await()
-        advanceTimeBy(6_001)
-        runCurrent()
+        for ((model, provider) in cases) {
+            val rtc = RtcManagingStub()
+            val relays = mutableListOf<String>()
+            val controller = RoomController(
+                rtcManager = rtc,
+                heartbeat = RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
+                commandScope = backgroundScope,
+                relayMessage = { relays += it },
+                redundantSignalingEnabled = model.redundantSignalingEnabled,
+            )
+            controller.join(connection().copy(provider = provider)) {}
+            val format = RealtimeVideoFormat(704, 1280, 30)
+            controller.startGeneration("task", format, RealtimeContext("start")).await()
+            controller.changeGenerationCondition("task", format, RealtimeContext("updated")).await()
+            controller.changeTargetSize("task", format) {}.await()
+            advanceTimeBy(6_001)
+            runCurrent()
 
-        val messages = rtc.roomMessages.map(::JSONObject)
-        assertEquals(
-            listOf("start", "change_condition", "change_target_size"),
-            messages.map { it.getString("event") },
-        )
-        assertTrue(messages.all { it.getString("xid").isNotBlank() })
-        assertTrue(relays.isEmpty())
-        controller.leave()
+            val messages = rtc.roomMessages.map(::JSONObject)
+            assertEquals(
+                listOf("start", "change_condition", "change_target_size"),
+                messages.map { it.getString("event") },
+            )
+            assertTrue(messages.all { it.getString("xid").isNotBlank() })
+            assertTrue(relays.isEmpty())
+            controller.leave()
+        }
+    }
+
+    @Test
+    public fun `enabled models relay and retry commands on every provider until acknowledged`() = runTest {
+        val cases = listOf(RealtimeModel.X2_1, RealtimeModel.X2_1_FIX).flatMap { model ->
+            RtcProvider.entries.map { provider -> model to provider }
+        }
+        for ((model, provider) in cases) {
+            val rtc = RtcManagingStub()
+            val relays = mutableListOf<String>()
+            val controller = RoomController(
+                rtcManager = rtc,
+                heartbeat = RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
+                commandScope = backgroundScope,
+                relayMessage = { relays += it },
+                redundantSignalingEnabled = model.redundantSignalingEnabled,
+            )
+            controller.join(connection().copy(provider = provider)) {}
+            try {
+                val format = RealtimeVideoFormat(1080, 1920, 30)
+                controller.startGeneration("task", format, RealtimeContext("start")).await()
+                runCurrent()
+
+                val command = rtc.roomMessages.single()
+                val xid = JSONObject(command).getString("xid")
+                assertTrue(xid.isNotBlank())
+                assertEquals(listOf(command), relays)
+
+                advanceTimeBy(301)
+                runCurrent()
+                assertEquals(listOf(command, command), rtc.roomMessages)
+
+                checkNotNull(rtc.roomMessageListener)(
+                    RemoteStream("room-id", "bot-user"),
+                    """{"event":"xid_ack","xid":"$xid","count":1}""",
+                )
+                advanceTimeBy(6_000)
+                runCurrent()
+                assertEquals(listOf(command, command), rtc.roomMessages)
+                assertEquals(listOf(command), relays)
+            } finally {
+                controller.leave()
+            }
+        }
     }
 
     private fun connection(): RealtimeSessionConnection = RealtimeSessionConnection(

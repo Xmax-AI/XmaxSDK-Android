@@ -114,6 +114,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxEnvironment
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.RealtimeConnectionState
 import ai.xmax.sdk.CameraPosition
 import ai.xmax.sdk.RealtimeCamera
@@ -217,6 +218,7 @@ public fun RealtimeScreen(
     model: RealtimeModel = RealtimeModel.X2_1,
     source: RealtimeSource,
     trajectoryStyle: RealtimeTrajectoryStyle = RealtimeTrajectoryStyle.SDK_DEFAULT,
+    provider: RtcProvider? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -249,8 +251,8 @@ public fun RealtimeScreen(
             ),
         )
     }
-    val realtimeManager = remember(client, model) {
-        client.createRealtimeManager(RealtimeConfiguration(model = model))
+    val realtimeManager = remember(client, model, provider) {
+        client.createRealtimeManager(RealtimeConfiguration(model = model, provider = provider))
     }
     fun wasReportedByState(error: Throwable): Boolean =
         error is XmaxError &&
@@ -1236,7 +1238,8 @@ public fun RealtimeScreen(
                             onDismissRequest = { isCameraFormatMenuVisible = false },
                             containerColor = Color(0xFF1C1C1E),
                         ) {
-                            realtimeManager.options.model.supportedVideoFormats.forEach { format ->
+                            val model = realtimeManager.options.model
+                            model.supportedVideoFormats.ifEmpty { listOf(model.defaultCameraVideoFormat) }.forEach { format ->
                                 val selected = cameraVideoFormat?.let {
                                     it.width == format.width && it.height == format.height
                                 } == true
