@@ -185,12 +185,14 @@ internal interface StreamControlling {
      * @param includeLocalAudio Whether to publish local audio alongside video.
      * @param publishLocalMedia Whether to publish local media; false for server-read network video, true by
      * default.
+     * @param beforePublish Awaits any remaining camera warmup before local publication.
      * @param ensureActive Checks operation validity and throws on cancellation.
      */
     suspend fun connect(
         connection: RealtimeSessionConnection,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean = true,
+        beforePublish: suspend () -> Unit = {},
         ensureActive: () -> Unit,
     )
 

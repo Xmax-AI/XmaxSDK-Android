@@ -23,9 +23,12 @@ import ai.xmax.sdk.stream.quality.QualityVideoFormat
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.math.ceil
 
 /**
@@ -343,6 +346,7 @@ internal class XmaxRealtimeConnectionManager(
      * @param includeLocalAudio Whether to publish local audio alongside video.
      * @param publishLocalMedia Whether to publish local media; false for server-read network video, true by
      * default.
+     * @param cameraWarmupMs The camera publication warmup in milliseconds, counted from session setup.
      * @param beforeJoin Prepares provider-specific resources before joining RTC.
      * @param isCurrent Checks whether this operation still owns the result.
      * @param onHeartbeatFailure Receives the session identifier and error when renewal fails.
@@ -352,6 +356,7 @@ internal class XmaxRealtimeConnectionManager(
         videoFormat: RealtimeVideoFormat,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean = true,
+        cameraWarmupMs: Long = 0L,
         beforeJoin: suspend (RealtimeSessionConnection) -> Unit = {},
         isCurrent: () -> Boolean,
         onHeartbeatFailure: suspend (String, XmaxError) -> Unit,
@@ -382,6 +387,12 @@ internal class XmaxRealtimeConnectionManager(
                 connection,
                 includeLocalAudio,
                 publishLocalMedia,
+                beforePublish = {
+                    if (cameraWarmupMs > 0L) {
+                        val elapsed = (nowNanos() - startedAt).nanoseconds
+                        delay(cameraWarmupMs.milliseconds - elapsed)
+                    }
+                },
             ) {
                 ensureCurrent(isCurrent)
             }

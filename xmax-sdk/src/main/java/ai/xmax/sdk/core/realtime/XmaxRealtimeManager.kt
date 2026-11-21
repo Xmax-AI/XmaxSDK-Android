@@ -374,15 +374,21 @@ internal class XmaxRealtimeManager(
      * Starts a local stream with the selected camera and microphone.
      *
      * @param videoFormat The model-supported output format.
-     * @param camera The initial camera selection.
+     * @param camera The initial camera selection, or null for automatic selection.
      * @param microphone The microphone selection for connection.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format.
+     * @param mirror The mirror override for the oriented output.
+     * @param warmupMs The publication warmup in milliseconds.
      */
     override suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
+        warmupMs: Long,
     ): RealtimeMediaStream = mediaOperation(
         sourceRemoteAudioVolume = 0f,
         waitForCameraPreview = true,
@@ -392,6 +398,9 @@ internal class XmaxRealtimeManager(
             camera,
             microphone,
             rotation,
+            captureFormat,
+            mirror,
+            warmupMs,
         )
     }
 
@@ -877,6 +886,7 @@ internal class XmaxRealtimeManager(
                 videoFormat,
                 mediaController.hasAudio,
                 publishLocalMedia = publishLocalMedia,
+                cameraWarmupMs = mediaController.cameraWarmupMs,
                 beforeJoin = { connection ->
                     mediaController.prepareConnection(connection)
                     token.ensureCurrent()

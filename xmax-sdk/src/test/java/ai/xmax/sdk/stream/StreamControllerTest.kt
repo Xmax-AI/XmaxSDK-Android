@@ -35,6 +35,7 @@ import ai.xmax.sdk.stream.room.RtcManagingCall
 import ai.xmax.sdk.stream.room.RtcManagingStub
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
@@ -47,6 +48,44 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StreamControllerTest {
+
+    @Test
+    fun `joins RTC before camera warmup finishes and publishes afterward`() = runTest {
+        val rtc = RtcManagingStub()
+        val controller = StreamController(
+            rtcManager = rtc,
+            roomController = RoomController(
+                rtc,
+                RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = this),
+            ),
+            encodingController = EncodingStub,
+            qualityController = QualityStub,
+            generationScope = this,
+            renderDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val warmingUp = CompletableDeferred<Unit>()
+        val ready = CompletableDeferred<Unit>()
+        val connection = async {
+            controller.connect(
+                RealtimeSessionConnection("room", "user", "token", "bot"),
+                includeLocalAudio = true,
+                beforePublish = {
+                    warmingUp.complete(Unit)
+                    ready.await()
+                },
+            ) {}
+        }
+
+        warmingUp.await()
+        assertTrue(rtc.calls.any { it is RtcManagingCall.JoinRoom })
+        assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalVideo))
+        assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalAudio))
+        ready.complete(Unit)
+        connection.await()
+        assertTrue(rtc.calls.contains(RtcManagingCall.PublishLocalVideo))
+        assertTrue(rtc.calls.contains(RtcManagingCall.PublishLocalAudio))
+        controller.disconnect()
+    }
     @Test
     fun `downlink updates require a current ready generation and valid operation`() = runTest {
         val rtc = RtcManagingStub()

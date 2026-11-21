@@ -149,6 +149,7 @@ private class GenerationStreamStub : StreamControllingStub() {
         connection: RealtimeSessionConnection,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean,
+        beforePublish: suspend () -> Unit,
         ensureActive: () -> Unit,
     ) = Unit
     override suspend fun disconnect() = Unit

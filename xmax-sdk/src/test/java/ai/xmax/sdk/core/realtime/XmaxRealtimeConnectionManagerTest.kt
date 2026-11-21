@@ -31,7 +31,32 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class XmaxRealtimeConnectionManagerTest {
+    @Test
+    fun `camera warmup overlaps session setup and finishes before publication`() = runTest {
+        var sessionElapsedMs = 0L
+        val service = SessionServiceStub { sessionElapsedMs = 120L }
+        val manager = XmaxRealtimeConnectionManager(
+            service,
+            InteractionControllerStub(),
+            RenderControllerStub(),
+            StreamControllerStub(),
+            nowNanos = { (sessionElapsedMs + testScheduler.currentTime) * 1_000_000L },
+        )
+        manager.connect(
+            model = RealtimeModel.X2_1,
+            videoFormat = RealtimeVideoFormat(704, 1280, 24),
+            includeLocalAudio = false,
+            cameraWarmupMs = 250L,
+            isCurrent = { true },
+            onHeartbeatFailure = { _, _ -> },
+        )
+
+        assertEquals(130L, testScheduler.currentTime)
+        manager.disconnect()
+    }
+
     @Test
     fun `committed generating starts one heartbeat for the current session`() = runTest {
         var now = 0L
@@ -316,9 +341,11 @@ private class StreamControllerStub(
         connection: RealtimeSessionConnection,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean,
+        beforePublish: suspend () -> Unit,
         ensureActive: () -> Unit,
     ) {
         connectError?.let { throw it }
+        if (publishLocalMedia) beforePublish()
         ensureActive()
     }
     override suspend fun disconnect() {

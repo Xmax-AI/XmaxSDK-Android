@@ -14,6 +14,7 @@ import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.cleanupResources
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeCamera
+import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMediaStream
@@ -111,6 +112,12 @@ internal class MediaController(
             LocalMediaKind.VIDEO -> videoController?.hasAudio == true
             else -> false
         }
+
+    /**
+     * The camera warmup configured for publication in milliseconds.
+     */
+    override val cameraWarmupMs: Long
+        get() = cameraController.warmupMs
 
     /**
      * The server reference for the current network video.
@@ -213,21 +220,30 @@ internal class MediaController(
      * without local playback. Input dimensions must satisfy the model constraints.
      *
      * @param videoFormat Video dimensions, frame rate, and uplink encoding options.
-     * @param camera The initial camera selection.
+     * @param camera The initial camera selection, or null to prefer the front-facing camera.
      * @param microphone The microphone selection for connection.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format.
+     * @param mirror The mirror override for the oriented output.
+     * @param warmupMs The publication warmup in milliseconds.
      */
     override suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
+        warmupMs: Long,
     ): RealtimeMediaStream = createSource(LocalMediaKind.CAMERA) {
         cameraController.createLocalCameraStream(
             videoFormat,
             camera,
             microphone,
             rotation,
+            captureFormat,
+            mirror,
+            warmupMs,
         )
     }
 

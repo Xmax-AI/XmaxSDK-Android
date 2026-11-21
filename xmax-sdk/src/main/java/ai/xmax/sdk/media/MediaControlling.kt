@@ -12,6 +12,7 @@ package ai.xmax.sdk.media
 
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.RealtimeCamera
+import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMediaStream
@@ -49,6 +50,11 @@ internal interface MediaControlling : InteractionControlling {
      * Whether the current source contains publishable audio.
      */
     val hasAudio: Boolean
+
+    /**
+     * The active camera's publication warmup in milliseconds, or zero for other sources.
+     */
+    val cameraWarmupMs: Long
 
     /**
      * The network video configuration read by the server.
@@ -109,15 +115,21 @@ internal interface MediaControlling : InteractionControlling {
      * Starts preview with a camera and retains the selected microphone for connection.
      *
      * @param videoFormat The requested model-supported camera output.
-     * @param camera The initial camera selection.
+     * @param camera The initial camera selection, or null to prefer the front-facing camera.
      * @param microphone The microphone selection for connection.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format.
+     * @param mirror The mirror override for the oriented output.
+     * @param warmupMs The publication warmup in milliseconds.
      */
     suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat? = null,
+        mirror: Boolean? = null,
+        warmupMs: Long = 0L,
     ): RealtimeMediaStream
 
     /**

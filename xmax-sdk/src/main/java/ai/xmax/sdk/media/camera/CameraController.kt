@@ -14,6 +14,7 @@ import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.MediaServicing
 import ai.xmax.sdk.RealtimeCamera
+import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMediaSource
@@ -93,6 +94,22 @@ internal class CameraController(
     @Volatile private var cameraRotation = RealtimeCameraRotation.ROTATION_0
 
     /**
+     * The preferred input format retained while the camera stream is active.
+     */
+    private var captureFormat: RealtimeCameraCaptureFormat? = null
+
+    /**
+     * The mirror override retained while the camera stream is active.
+     */
+    private var mirror: Boolean? = null
+
+    /**
+     * The current camera's publication warmup in milliseconds.
+     */
+    @Volatile var warmupMs: Long = 0L
+        private set
+
+    /**
      * The revision used to ignore frame and failure callbacks from replaced captures.
      */
     private val captureRevision = AtomicLong()
@@ -112,17 +129,31 @@ internal class CameraController(
      * Starts the selected camera and retains the microphone selection for connection.
      *
      * @param videoFormat The requested model-supported camera output.
-     * @param selection The initial camera selection.
+     * @param selection The initial camera selection, or null to prefer the front-facing camera.
      * @param microphone The microphone selection for the connection.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format.
+     * @param mirror The mirror override for the oriented output.
+     * @param warmupMs The publication warmup in milliseconds.
      */
     suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
+        captureFormat: RealtimeCameraCaptureFormat? = null,
+        mirror: Boolean? = null,
+        warmupMs: Long = 0L,
     ): RealtimeMediaStream {
         check(currentTrack == null)
+        captureFormat?.validate()
+        if (warmupMs < 0L) {
+            throw XmaxError(
+                code = XmaxErrorCode.INVALID_CONFIGURATION,
+                message = "Camera warmup must be nonnegative",
+            )
+        }
+
         val format = resolveVideoFormat(videoFormat)
         val track = RealtimeVideoTrack(LOCAL_VIDEO_TRACK_ID, format)
         permissionManager.ensureCameraPermission()
@@ -153,7 +184,16 @@ internal class CameraController(
         preview = framePreview
 
         try {
-            track.updateCameraDevice(startCapture(format, selection, framePreview, rotation))
+            track.updateCameraDevice(
+                startCapture(
+                    format,
+                    selection,
+                    framePreview,
+                    rotation,
+                    captureFormat,
+                    mirror,
+                ),
+            )
             VideoRenderRegistry.register(
                 track,
                 VideoRenderBinding(
@@ -164,6 +204,9 @@ internal class CameraController(
 
             microphoneSelection = microphone
             cameraRotation = rotation
+            this.captureFormat = captureFormat
+            this.mirror = mirror
+            this.warmupMs = warmupMs
             currentTrack = track
             return RealtimeMediaStream(StreamID.LOCAL.value, track)
         } catch (error: Throwable) {
@@ -280,6 +323,9 @@ internal class CameraController(
         preview = null
         microphoneSelection = RealtimeMicrophone.Disabled
         cameraRotation = RealtimeCameraRotation.ROTATION_0
+        captureFormat = null
+        mirror = null
+        warmupMs = 0L
 
         cleanupResources(
             { microphone.stop() },
@@ -346,16 +392,20 @@ internal class CameraController(
      * Starts capture with callbacks scoped to its revision.
      *
      * @param format The output format.
-     * @param selection The camera selection.
+     * @param selection The camera selection, or null to prefer the front-facing camera.
      * @param framePreview The bound preview receiving the same oriented frames as RTC.
      * @param rotation The correction to apply when capture starts.
+     * @param captureFormat The preferred camera input format.
+     * @param mirror The mirror override for the oriented output.
      * @return The camera opened for the selection.
      */
     private suspend fun startCapture(
         format: RealtimeVideoFormat,
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
         framePreview: LocalVideoFramePreview,
         rotation: RealtimeCameraRotation = cameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat? = this.captureFormat,
+        mirror: Boolean? = this.mirror,
     ): CameraDevice {
         val revision = captureRevision.incrementAndGet()
         framePreview.discardPendingFrame()
@@ -363,6 +413,8 @@ internal class CameraController(
             format = format,
             selection = selection,
             rotation = rotation,
+            captureFormat = captureFormat,
+            mirror = mirror,
             onFrame = { frame ->
                 if (captureRevision.get() == revision) {
                     framePreview.enqueue(frame)

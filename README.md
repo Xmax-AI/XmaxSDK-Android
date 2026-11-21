@@ -296,8 +296,9 @@ setContentView(videoView)
 // Create a camera stream and bind the preview
 // Obtain camera permission first
 val localStream = realtime.createLocalCameraStream(
+    videoFormat = RealtimeCameraPreset.RESOLUTION_1080X1920,
     camera = RealtimeCamera.Position(CameraPosition.FRONT),
-    microphone = RealtimeMicrophone.Disabled
+    microphone = RealtimeMicrophone.Disabled,
 )
 videoView.localTrack = localStream.videoTrack
 
@@ -314,6 +315,8 @@ videoView.remoteTrack = remoteStream.videoTrack
 // Run the following when generation is no longer needed
 realtime.close()
 ```
+
+Omit `camera` to prefer the front camera. Use `captureFormat = RealtimeCameraCaptureFormat(3840, 2160)` to prefer 4K input while keeping the output dimensions set by `videoFormat`. Use `mirror` to override automatic mirroring and `warmupMs` to set a warmup period that overlaps session setup and room entry.
 
 <br>
 

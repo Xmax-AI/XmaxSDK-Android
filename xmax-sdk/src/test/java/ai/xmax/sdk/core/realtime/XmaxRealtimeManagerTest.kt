@@ -117,10 +117,11 @@ class XmaxRealtimeManagerTest {
     @Test
     fun `default camera uses x21 format and preset updates preserve preview`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
-        val local = f.manager.createLocalCameraStream(camera = frontCamera)
+        val local = f.manager.createLocalCameraStream()
         val expected = RealtimeVideoFormat(1080, 1920, 30)
         assertEquals(expected, f.manager.currentCameraVideoFormat)
         assertEquals(RealtimeCameraPreset.RESOLUTION_1080X1920, f.manager.currentCameraPreset)
+        assertEquals(CameraPosition.FRONT, local.videoTrack?.cameraDevice?.position)
         val supportedFormats = f.manager.options.model.supportedVideoFormats
         val presets = RealtimeCameraPreset.entries.filter { preset ->
             supportedFormats.any { it.width == preset.size.width && it.height == preset.size.height }
@@ -160,7 +161,10 @@ class XmaxRealtimeManagerTest {
                     mediaService = MediaService(model),
                     options = RealtimeConfiguration(model = model),
                 )
-                val stream = f.manager.createLocalCameraStream(preset, RealtimeCamera.Device("back"))
+                val stream = f.manager.createLocalCameraStream(
+                    videoFormat = preset,
+                    camera = RealtimeCamera.Device("back"),
+                )
 
                 assertEquals(format, stream.videoTrack?.videoFormat)
                 assertEquals("back", stream.videoTrack?.cameraDevice?.id)
@@ -1995,6 +1999,7 @@ private class MediaStub : MediaControlling {
     override var currentTrack: RealtimeVideoTrack? = null
     override val currentVideoFormat get() = currentTrack?.videoFormat
     override var hasAudio = false
+    override var cameraWarmupMs = 0L
     override var networkVideoReference: RealtimeReferenceVideo? = null
     override var networkVideoFinishHandler: (() -> Unit)? = null
     override suspend fun createNetworkVideoStream(uri: Uri, videoFormat: RealtimeVideoFormat, sampleMethod: RealtimeVideoSampleMethod, onFinish: (() -> Unit)?) = error("unused")
@@ -2020,18 +2025,22 @@ private class MediaStub : MediaControlling {
     }
     override suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
+        warmupMs: Long,
     ): RealtimeMediaStream {
         cameraStartBarrier?.await()
         createError?.let { throw it }
         cameraStartCount++
         cameraRotationAtCreation = rotation
+        cameraWarmupMs = warmupMs
         volumeAtStart = volume
         hasAudio = microphone != RealtimeMicrophone.Disabled
         val track = RealtimeVideoTrack("local", videoFormat)
-        track.updateCameraDevice(resolveCamera(camera))
+        track.updateCameraDevice(resolveCamera(camera ?: RealtimeCamera.Position(CameraPosition.FRONT)))
         currentTrack = track
         if (reportPreviewReadyOnCreate) {
             registeredCameraPreviewReadyListener?.onCameraPreviewReady()
@@ -2092,6 +2101,7 @@ private class MediaStub : MediaControlling {
     override suspend fun stopLocalStream() {
         stopBarrier?.await()
         currentTrack = null
+        cameraWarmupMs = 0L
         onStop()
     }
     override suspend fun setLocalAudioPreviewMuted(muted: Boolean) { this.muted = muted; muteChanges += muted }
@@ -2174,7 +2184,14 @@ private class StreamStub(
         registeredPerformanceAlarmListener = listener
     }
     override fun setRemoteAudioVolume(volume: Float) { volumeError?.let { throw it }; this.volume = kotlin.math.round(volume * 100f) / 100f }
-    override suspend fun connect(connection: RealtimeSessionConnection, includeLocalAudio: Boolean, publishLocalMedia: Boolean, ensureActive: () -> Unit) {
+    override suspend fun connect(
+        connection: RealtimeSessionConnection,
+        includeLocalAudio: Boolean,
+        publishLocalMedia: Boolean,
+        beforePublish: suspend () -> Unit,
+        ensureActive: () -> Unit,
+    ) {
+        if (publishLocalMedia) beforePublish()
         ensureActive()
         localPublicationSelections += publishLocalMedia
         localAudioSelections += includeLocalAudio

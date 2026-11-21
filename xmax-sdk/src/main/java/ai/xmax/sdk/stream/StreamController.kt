@@ -302,12 +302,14 @@ internal class StreamController(
      * @param connection The server-provided RTC room, user, credentials, and result publisher.
      * @param includeLocalAudio Whether to publish local audio alongside video.
      * @param publishLocalMedia Whether to publish local media; false for server-read video.
+     * @param beforePublish Awaits any remaining camera warmup before local publication.
      * @param ensureActive Checks operation validity and throws on cancellation.
      */
     override suspend fun connect(
         connection: RealtimeSessionConnection,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean,
+        beforePublish: suspend () -> Unit,
         ensureActive: () -> Unit,
     ) {
         try {
@@ -323,6 +325,8 @@ internal class StreamController(
             ensureActive()
 
             if (publishLocalMedia) {
+                beforePublish()
+                ensureActive()
                 val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
                 timing?.mark(RealtimeTiming.Stage.PUBLICATION_START)
                 publishLocalStream(includeLocalAudio)

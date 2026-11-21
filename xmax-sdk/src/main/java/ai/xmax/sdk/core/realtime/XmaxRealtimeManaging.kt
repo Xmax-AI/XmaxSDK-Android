@@ -225,25 +225,34 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
-     * Creates a camera stream with a resolution preset and the model's default frame rate.
+     * Creates a local camera stream with a predefined video format and the model's default frame rate.
      *
-     * @param preset The model-supported camera resolution.
-     * @param camera The camera position or identifier from [MediaDevices.listCameraDevices].
+     * @param videoFormat The model-supported camera resolution.
+     * @param camera The camera position or identifier from [MediaDevices.listCameraDevices]. Omit to prefer a front camera.
      * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format before rotation and resizing.
+     * @param mirror The horizontal mirror override. Omit to mirror front-facing cameras automatically.
+     * @param warmupMs Warmup before publication in milliseconds. Defaults to zero and must be nonnegative.
      * @return The stream containing the local camera track.
-     * @throws XmaxError If the preset, permissions, selected device, or camera startup prevents creation.
+     * @throws XmaxError If the options, permissions, selected device, or camera startup prevent creation.
      */
     public suspend fun createLocalCameraStream(
-        preset: RealtimeCameraPreset,
-        camera: RealtimeCamera,
+        videoFormat: RealtimeCameraPreset,
+        camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
+        captureFormat: RealtimeCameraCaptureFormat? = null,
+        mirror: Boolean? = null,
+        warmupMs: Long = 0L,
     ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = resolveCameraPreset(preset),
+        videoFormat = resolveCameraPreset(videoFormat),
         camera = camera,
         microphone = microphone,
         rotation = rotation,
+        captureFormat = captureFormat,
+        mirror = mirror,
+        warmupMs = warmupMs,
     )
 
     /**
@@ -272,26 +281,80 @@ public interface XmaxRealtimeManaging {
     }
 
     /**
-     * Creates a local camera stream with explicit camera and microphone selections.
+     * Creates a local camera stream with configurable camera and microphone inputs.
      *
      * Obtain camera permission before calling this method and bind the returned track to a preview
      * view. The state becomes [RealtimeConnectionState.READY] after the preview receives a frame.
      * Enabled microphones require recording permission and capture audio only while connected.
      * An explicitly selected microphone is verified when recording starts.
+     * Omitting the camera prefers a front-facing camera and falls back to another compatible input.
+     * Publication warmup overlaps session setup and RTC room entry.
      *
      * @param videoFormat The model-supported output format, defaulting to the model's camera format.
-     * @param camera The camera position or identifier from [MediaDevices.listCameraDevices].
+     * @param camera The camera position or identifier from [MediaDevices.listCameraDevices], or null for automatic selection.
      * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format before rotation and resizing.
+     * @param mirror The horizontal mirror override. Omit to mirror front-facing cameras automatically.
+     * @param warmupMs Warmup before publication in milliseconds. Defaults to zero and must be nonnegative.
      * @return The stream containing the local camera track.
-     * @throws XmaxError If the format, permission, selected device, or camera startup prevents creation.
+     * @throws XmaxError If the options, permissions, selected device, or camera startup prevent creation.
      */
+    public suspend fun createLocalCameraStream(
+        videoFormat: RealtimeVideoFormat = options.model.defaultCameraVideoFormat,
+        camera: RealtimeCamera? = null,
+        microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
+        rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
+        captureFormat: RealtimeCameraCaptureFormat? = null,
+        mirror: Boolean? = null,
+        warmupMs: Long = 0L,
+    ): RealtimeMediaStream
+
+    /**
+     * Creates a camera stream for callers compiled against the original format overload.
+     *
+     * @param videoFormat The model-supported output format.
+     * @param camera The selected camera.
+     * @param microphone The microphone input for the connection.
+     * @param rotation The clockwise correction relative to automatic orientation.
+     * @return The stream containing the local camera track.
+     */
+    @Deprecated("Use the overload with camera capture options", level = DeprecationLevel.HIDDEN)
     public suspend fun createLocalCameraStream(
         videoFormat: RealtimeVideoFormat = options.model.defaultCameraVideoFormat,
         camera: RealtimeCamera,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-    ): RealtimeMediaStream
+    ): RealtimeMediaStream = createLocalCameraStream(
+        videoFormat = videoFormat,
+        camera = camera,
+        microphone = microphone,
+        rotation = rotation,
+        captureFormat = null,
+    )
+
+    /**
+     * Creates a camera stream for callers compiled against the original preset overload.
+     *
+     * @param videoFormat The model-supported camera resolution.
+     * @param camera The selected camera.
+     * @param microphone The microphone input for the connection.
+     * @param rotation The clockwise correction relative to automatic orientation.
+     * @return The stream containing the local camera track.
+     */
+    @Deprecated("Use the overload with camera capture options", level = DeprecationLevel.HIDDEN)
+    public suspend fun createLocalCameraStream(
+        videoFormat: RealtimeCameraPreset,
+        camera: RealtimeCamera,
+        microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
+        rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
+    ): RealtimeMediaStream = createLocalCameraStream(
+        videoFormat = videoFormat,
+        camera = camera,
+        microphone = microphone,
+        rotation = rotation,
+        captureFormat = null,
+    )
 
     /**
      * Stops the local camera stream.

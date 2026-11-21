@@ -17,6 +17,7 @@ import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.CameraPosition
 import ai.xmax.sdk.RealtimeCamera
+import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMicrophone
 import ai.xmax.sdk.RealtimeModel
@@ -46,6 +47,58 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class CameraControllerTest {
+
+    @Test
+    fun `explicit capture preferences survive output format and device changes`() = runTest {
+        val camera = FakeCameraCapture()
+        val controller = cameraController(camera = camera)
+        val videoFormat = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val captureFormat = RealtimeCameraCaptureFormat(3840, 2160, 24)
+        val local = controller.createLocalCameraStream(
+            videoFormat = videoFormat,
+            selection = null,
+            captureFormat = captureFormat,
+            mirror = false,
+            warmupMs = 250L,
+        )
+        val updatedFormat = videoFormat.copy(width = 1920, height = 1080)
+        controller.updateVideoFormat(updatedFormat)
+        controller.switchCamera(RealtimeCamera.Device("external"))
+
+        assertEquals(updatedFormat, local.videoTrack?.videoFormat)
+        assertEquals(listOf(videoFormat, updatedFormat, updatedFormat), camera.starts.map { it.first })
+        assertEquals(List(3) { captureFormat to false }, camera.capturePreferences)
+        assertEquals(250L, controller.warmupMs)
+
+        controller.stopLocalCameraStream()
+        controller.createLocalCameraStream(videoFormat, selection = null)
+        assertEquals(null to null, camera.capturePreferences.last())
+        assertEquals(0L, controller.warmupMs)
+        controller.stopLocalCameraStream()
+    }
+
+    @Test
+    fun `invalid capture preferences fail before opening the camera`() = runTest {
+        val camera = FakeCameraCapture()
+        val controller = cameraController(camera = camera)
+        val videoFormat = RealtimeModel.X2_1.defaultCameraVideoFormat
+        for ((captureFormat, warmupMs) in listOf(
+            RealtimeCameraCaptureFormat(0, 1080) to 0L,
+            RealtimeCameraCaptureFormat(1920, 1080, 0) to 0L,
+            null to -1L,
+        )) {
+            val error = runCatching {
+                controller.createLocalCameraStream(
+                    videoFormat = videoFormat,
+                    selection = null,
+                    captureFormat = captureFormat,
+                    warmupMs = warmupMs,
+                )
+            }.exceptionOrNull() as XmaxError
+            assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, error.code)
+        }
+        assertTrue(camera.starts.isEmpty())
+    }
 
     @Test
     fun `camera preview opens without an RTC engine and prepares custom tracks on connection`() = runTest {
@@ -319,6 +372,7 @@ class CameraControllerTest {
 
 internal class FakeCameraCapture : CameraCapture {
     val starts = mutableListOf<Pair<RealtimeVideoFormat, CameraPosition?>>()
+    val capturePreferences = mutableListOf<Pair<RealtimeCameraCaptureFormat?, Boolean?>>()
     val deviceIds = mutableListOf<String>()
     val rotationAtStart = mutableListOf<RealtimeCameraRotation>()
     val rotationUpdates = mutableListOf<RealtimeCameraRotation>()
@@ -328,17 +382,21 @@ internal class FakeCameraCapture : CameraCapture {
 
     override suspend fun start(
         format: RealtimeVideoFormat,
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
         onFrame: (VideoFrame) -> Unit,
         onError: (XmaxError) -> Unit,
     ): CameraDevice {
         val id = when (selection) {
             is RealtimeCamera.Position -> selection.position.name.lowercase()
             is RealtimeCamera.Device -> selection.id
+            null -> "front"
         }
         val position = CameraPosition.entries.firstOrNull { it.name.equals(id, ignoreCase = true) }
         starts += format to position
+        capturePreferences += captureFormat to mirror
         deviceIds += id
         rotationAtStart += rotation
         startFailure?.let {

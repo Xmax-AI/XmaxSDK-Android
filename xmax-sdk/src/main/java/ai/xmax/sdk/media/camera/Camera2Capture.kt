@@ -14,6 +14,7 @@ import ai.xmax.sdk.CameraDevice as XmaxCameraDevice
 import ai.xmax.sdk.CameraPosition
 import ai.xmax.sdk.MediaDevices
 import ai.xmax.sdk.RealtimeCamera
+import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.VideoFrame
@@ -80,16 +81,20 @@ internal class Camera2Capture(
      * Opens the selected lens and waits for the first converted frame.
      *
      * @param format The requested output format.
-     * @param selection The camera position or explicit device identifier.
+     * @param selection The camera position or device identifier, or null to prefer front-facing.
      * @param rotation The clockwise correction relative to automatic orientation.
+     * @param captureFormat The preferred camera input format before orientation and resizing.
+     * @param mirror The mirror override, or null for automatic mirroring.
      * @param onFrame The receiver of converted frames.
      * @param onError The receiver of capture errors after startup.
      * @return The camera that produced the first frame.
      */
     override suspend fun start(
         format: RealtimeVideoFormat,
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
         onFrame: (VideoFrame) -> Unit,
         onError: (XmaxError) -> Unit,
     ): XmaxCameraDevice {
@@ -97,6 +102,8 @@ internal class Camera2Capture(
             format,
             selection,
             rotation,
+            captureFormat,
+            mirror,
         )
         stop()
 
@@ -147,13 +154,17 @@ internal class Camera2Capture(
      * Selects a camera and capture size that can produce the requested oriented output.
      *
      * @param format The target dimensions and frame rate.
-     * @param selection The requested camera position or device identifier.
+     * @param selection The camera position or device identifier, or null to prefer front-facing.
      * @param rotation The manual correction used when choosing the input size for an external camera.
+     * @param captureFormat The preferred camera input format before orientation and resizing.
+     * @param mirror The mirror override, or null for automatic mirroring.
      */
     private fun configure(
         format: RealtimeVideoFormat,
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
         rotation: RealtimeCameraRotation,
+        captureFormat: RealtimeCameraCaptureFormat?,
+        mirror: Boolean?,
     ): ConfigurationForCamera {
         val (camera, properties) = resolveCamera(selection)
         val sensorOrientation = properties.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
@@ -183,14 +194,15 @@ internal class Camera2Capture(
             relativeRotation
         }
         val swap = sizeRotation % 180 != 0
-        val targetWidth = if (swap) format.height else format.width
-        val targetHeight = if (swap) format.width else format.height
+        val targetWidth = captureFormat?.width ?: if (swap) format.height else format.width
+        val targetHeight = captureFormat?.height ?: if (swap) format.width else format.height
+        val captureFps = captureFormat?.fps ?: format.fps
 
         val streams = checkNotNull(properties.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
         val sizes = streams.getOutputSizes(ImageFormat.YUV_420_888)
         val targetArea = targetWidth.toLong() * targetHeight
         val targetAspect = targetWidth.toDouble() / targetHeight
-        val frameIntervalNs = 1_000_000_000L / format.fps
+        val frameIntervalNs = 1_000_000_000L / captureFps
         val size = sizes.minBy { size ->
             val duration = streams.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size)
             val ratePenalty = if (duration > frameIntervalNs) 10.0 else 0.0
@@ -200,15 +212,15 @@ internal class Camera2Capture(
         }
         val ranges = properties.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val fps = ranges.minWithOrNull(compareBy(
-            { abs(it.upper - format.fps) },
-            { abs(it.lower - format.fps) },
+            { abs(it.upper - captureFps) },
+            { abs(it.lower - captureFps) },
         ))
         return ConfigurationForCamera(
             camera = camera,
             size = size,
             fps = fps,
             orientation = orientation,
-            mirrored = camera.position == CameraPosition.FRONT,
+            mirrored = mirror ?: (camera.position == CameraPosition.FRONT),
             usesBoottime = properties.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
                 CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
         )
@@ -217,26 +229,31 @@ internal class Camera2Capture(
     /**
      * Resolves a connected camera that can produce YUV frames.
      *
-     * @param selection The position or Camera2 identifier used to find the device.
+     * @param selection The position or Camera2 identifier, or null to prefer a front-facing camera.
      */
     private fun resolveCamera(
-        selection: RealtimeCamera,
+        selection: RealtimeCamera?,
     ): Pair<XmaxCameraDevice, CameraCharacteristics> {
         val candidates = when (selection) {
             is RealtimeCamera.Device -> manager.cameraIdList.filter { it == selection.id }
-            is RealtimeCamera.Position -> manager.cameraIdList.asList()
+            is RealtimeCamera.Position, null -> manager.cameraIdList.asList()
         }
+        var fallback: Pair<XmaxCameraDevice, CameraCharacteristics>? = null
         for (id in candidates) {
             val properties = manager.getCameraCharacteristics(id)
             val camera = MediaDevices.describeCamera(id, properties)
             if (selection is RealtimeCamera.Position && camera.position != selection.position) continue
             val formats = properties.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-            if (!formats?.getOutputSizes(ImageFormat.YUV_420_888).isNullOrEmpty()) return camera to properties
+            if (formats?.getOutputSizes(ImageFormat.YUV_420_888).isNullOrEmpty()) continue
+            if (selection != null || camera.position == CameraPosition.FRONT) return camera to properties
+            if (fallback == null) fallback = camera to properties
         }
+        if (fallback != null) return fallback
 
         val label = when (selection) {
             is RealtimeCamera.Device -> "Camera ${selection.id}"
             is RealtimeCamera.Position -> "The ${selection.position.name.lowercase()} camera"
+            null -> "A camera"
         }
         throw cameraError("$label is unavailable or does not support YUV capture")
     }
