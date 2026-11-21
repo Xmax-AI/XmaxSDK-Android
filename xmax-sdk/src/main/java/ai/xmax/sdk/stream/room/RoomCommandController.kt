@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * @property sendMessage Submits one complete, independently cancellable transport attempt.
  * @property scope The scope scheduling command sends and receipt deadlines.
  * @property relayMessage Submits the complete command once through a separately cancellable HTTP request.
- * @property redundantSignalingEnabled Whether to schedule retries and submit an HTTP copy after the initial RTC attempt.
+ * @property redundantSignalingEnabled Whether to retry RTC sends and submit the command separately over HTTP.
  */
 internal class RoomCommandController(
     private val sendMessage: (String) -> Deferred<Unit>,
@@ -84,7 +84,7 @@ internal class RoomCommandController(
     ) {
 
         /**
-         * Completes on the first successful send, initial failure, or cancellation.
+         * Completes on the first successful send, exhausted delivery, or cancellation.
          */
         val result = CompletableDeferred<Unit>()
 
@@ -94,14 +94,24 @@ internal class RoomCommandController(
         val scheduled = mutableListOf<Job>()
 
         /**
-         * The active attempts, paired with whether they are the original send.
+         * The active attempts and their original-send flags. The handle is null during submission.
          */
-        val transports = mutableMapOf<UUID, Pair<Boolean, Deferred<Unit>>>()
+        val transports = mutableMapOf<UUID, Pair<Boolean, Deferred<Unit>?>>()
 
         /**
          * The HTTP submission retained until completion or explicit command cancellation.
          */
         var relayJob: Job? = null
+
+        /**
+         * The first RTC failure, preferring a transport error over a cancelled attempt.
+         */
+        var rtcFailure: Throwable? = null
+
+        /**
+         * The failure of the HTTP submission, if one was attempted.
+         */
+        var relayFailure: Throwable? = null
 
         /**
          * The number of attempts submitted to the transport.
@@ -288,13 +298,20 @@ internal class RoomCommandController(
         if (command.cancelled) return null
 
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val startedAt = System.nanoTime()
-            try {
-                currentCoroutineContext().ensureActive()
-                synchronized(lock) {
+            currentCoroutineContext().ensureActive()
+            synchronized(lock) {
+                try {
                     if (!command.sent) command.ensureCurrent()
+                } catch (error: Throwable) {
+                    cancelCommand(command, error)
+                    return@launch
                 }
+            }
+
+            val startedAt = System.nanoTime()
+            val failure = try {
                 relay(command.message)
+                null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -306,13 +323,19 @@ internal class RoomCommandController(
                         "├─ elapsed: ${(System.nanoTime() - startedAt) / 1_000_000} ms\n" +
                         "└─ code: ${mapped.code}, apiCode: ${mapped.apiCode}, httpStatus: ${mapped.httpStatus}, reason: ${mapped.message}"
                 })
+                error
+            }
+            synchronized(lock) {
+                if (command.cancelled) return@synchronized
+                if (failure == null) completeSend(command) else command.relayFailure = failure
             }
         }
         command.relayJob = job
-        job.invokeOnCompletion {
+        job.invokeOnCompletion { error ->
             synchronized(lock) {
                 command.relayJob = null
-                releaseCompleted(command)
+                if (error != null) command.relayFailure = error
+                finishIfIdle(command)
             }
         }
         return job
@@ -339,7 +362,13 @@ internal class RoomCommandController(
         val id = UUID.randomUUID()
         try {
             command.attempts += 1
+            command.transports[id] = initial to null
             val transport = sendMessage(command.message)
+            if (command.cancelled) {
+                command.transports.remove(id)
+                transport.cancel()
+                return
+            }
             command.transports[id] = initial to transport
             transport.invokeOnCompletion { error ->
                 if (Thread.holdsLock(lock)) {
@@ -375,7 +404,7 @@ internal class RoomCommandController(
     }
 
     /**
-     * Resolves the caller on send success and preserves initial-send failures.
+     * Records an RTC outcome without interrupting the HTTP submission or remaining retries.
      *
      * @param command The command owning the completed attempt.
      * @param id The attempt identifier.
@@ -391,17 +420,30 @@ internal class RoomCommandController(
         command.transports.remove(id)
         if (command.cancelled) return
         if (error == null) {
-            command.sent = true
-            command.result.complete(Unit)
-            releaseCompleted(command)
-        } else if (initial && !command.sent) {
-            if (command.kind == Kind.START) cancelMatching { it !== command && it.taskId == command.taskId }
-            cancelCommand(command, error)
-        } else if (command.retrying && error !is CancellationException) {
-            XmaxLogger.room.warn(message = {
-                "RTC command retry send failed: ${command.kind.value}, xid: ${command.xid}"
-            })
+            completeSend(command)
+        } else {
+            if (command.rtcFailure == null || command.rtcFailure is CancellationException) command.rtcFailure = error
+            if (!initial && command.retrying && error !is CancellationException) {
+                XmaxLogger.room.warn(message = {
+                    "RTC command retry send failed: ${command.kind.value}, xid: ${command.xid}"
+                })
+            }
         }
+        finishIfIdle(command)
+    }
+
+    /**
+     * Releases the caller after either transport submits the command successfully.
+     *
+     * @param command The command submitted by RTC or HTTP.
+     */
+    private fun completeSend(
+        command: Command,
+    ) {
+        if (command.sent) return
+        command.sent = true
+        command.result.complete(Unit)
+        if (!command.retrying) stopRetries(command)
     }
 
     /**
@@ -415,27 +457,36 @@ internal class RoomCommandController(
         command.retrying = false
         command.scheduled.forEach { it.cancel() }
         command.transports.values.toList().forEach { (initial, transport) ->
-            if (!initial || command.sent) transport.cancel()
+            if (!initial || command.sent) transport?.cancel()
         }
-        releaseCompleted(command)
+        finishIfIdle(command)
     }
 
     /**
-     * Releases completed commands while retaining HTTP requests for later lifecycle cancellation.
+     * Releases a completed command or reports failure when every send opportunity is exhausted.
      *
      * @param command The command whose transport or retry state changed.
      */
-    private fun releaseCompleted(
+    private fun finishIfIdle(
         command: Command,
     ) {
-        if (command.sent && !command.retrying && command.relayJob == null) pending.remove(command.xid)
+        if (command.cancelled || command.retrying || command.relayJob != null || command.transports.isNotEmpty()) return
+        if (command.sent) {
+            pending.remove(command.xid)
+            return
+        }
+
+        val error = command.rtcFailure?.takeUnless { it is CancellationException }
+            ?: command.relayFailure ?: command.rtcFailure ?: return
+        if (command.kind == Kind.START) cancelMatching { it !== command && it.taskId == command.taskId }
+        cancelCommand(command, error)
     }
 
     /**
      * Cancels every attempt and completes an unresolved caller with the operation's failure.
      *
      * @param command The command invalidated by its lifecycle or a newer request.
-     * @param error The cancellation or initial transport failure.
+     * @param error The cancellation or terminal failure.
      */
     private fun cancelCommand(
         command: Command,
@@ -443,7 +494,7 @@ internal class RoomCommandController(
     ) {
         command.cancelled = true
         stopRetries(command)
-        command.transports.values.toList().forEach { it.second.cancel() }
+        command.transports.values.toList().forEach { it.second?.cancel() }
         command.relayJob?.cancel()
         command.result.completeExceptionally(error)
         pending.remove(command.xid)

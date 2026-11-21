@@ -205,20 +205,17 @@ internal object XmaxRealtimeFactory {
                 redundantSignalingEnabled = options.model.redundantSignalingEnabled,
                 relayMessage = { message ->
                     val session = connectionManager.currentSession
-                    val data = JSONObject(message)
                     if (session?.modelId == null) {
-                        XmaxLogger.room.warn(message = {
-                            "HTTP 信令转发已跳过 (HTTP Signaling Relay Skipped)\n" +
-                                "├─ event: ${data.optString("event")}, xid: ${data.optString("xid")}\n" +
-                                "└─ Session does not contain a model instance ID"
-                        })
-                    } else {
-                        eventRelayService.relay(
-                            sessionId = session.id,
-                            modelId = session.modelId,
-                            data = data,
+                        throw XmaxError(
+                            code = XmaxErrorCode.API_ERROR,
+                            message = "Session does not contain a model instance ID for HTTP signaling relay",
                         )
                     }
+                    eventRelayService.relay(
+                        sessionId = session.id,
+                        modelId = session.modelId,
+                        data = JSONObject(message),
+                    )
                 },
             ),
             qualityController = QualityController(

@@ -181,12 +181,13 @@ public class RoomCommandControllerTest {
     }
 
     @Test
-    public fun `initial failure propagates and cancels dependent queued updates`() = runTest {
+    public fun `RTC-only failure propagates and cancels dependent queued updates`() = runTest {
         val original = CompletableDeferred<Unit>()
         var count = 0
         val controller = RoomCommandController(
             sendMessage = { count += 1; original },
             scope = backgroundScope,
+            redundantSignalingEnabled = false,
         )
         val sending = command(controller)
         val update = command(controller, RoomCommandController.Kind.CHANGE_CONDITION)
@@ -403,28 +404,30 @@ public class RoomCommandControllerTest {
     }
 
     @Test
-    public fun `HTTP success does not complete an unresolved RTC send or stop retries`() = runTest {
+    public fun `HTTP success completes the command while RTC retries continue until acknowledged`() = runTest {
         val original = CompletableDeferred<Unit>()
         val messages = mutableListOf<String>()
-        var relays = 0
+        val relays = mutableListOf<String>()
         val controller = RoomCommandController(
             sendMessage = { messages += it; if (messages.size == 1) original else CompletableDeferred() },
             scope = backgroundScope,
-            relayMessage = { relays++ },
+            relayMessage = { relays += it },
         )
         val sending = command(controller)
         runCurrent()
-        assertEquals(1, relays)
-        assertFalse(sending.isCompleted)
+        assertEquals(listOf(messages.single()), relays)
+        sending.await()
+        assertFalse(original.isCompleted)
 
         advanceTimeBy(301)
         runCurrent()
         assertEquals(2, messages.size)
+        assertEquals(1, (messages + relays).toSet().size)
         controller.acknowledge(JSONObject(messages.first()).getString("xid"), 1)
-        assertFalse(sending.isCompleted)
-        original.complete(Unit)
+        advanceTimeBy(10_000)
         runCurrent()
-        sending.await()
+        assertTrue(original.isCancelled)
+        assertEquals(2, messages.size)
         controller.close()
     }
 
@@ -434,18 +437,26 @@ public class RoomCommandControllerTest {
         XmaxLogger.configure(XmaxLoggerOption.business)
         XmaxLogger.setSinkForTesting { _, _, message -> logs += message }
         try {
+            val original = CompletableDeferred<Unit>()
             var sends = 0
             var relays = 0
             val controller = RoomCommandController(
-                sendMessage = { sends++; CompletableDeferred(Unit) },
+                sendMessage = {
+                    sends++
+                    if (sends == 1) original else CompletableDeferred(Unit)
+                },
                 scope = backgroundScope,
                 relayMessage = {
                     relays++
                     throw XmaxError(XmaxErrorCode.API_ERROR, "relay unavailable", apiCode = 46015, httpStatus = 503)
                 },
             )
-            command(controller).await()
+            val sending = command(controller)
             runCurrent()
+            assertFalse(sending.isCompleted)
+            advanceTimeBy(301)
+            runCurrent()
+            sending.await()
             advanceTimeBy(6_001)
             runCurrent()
             assertEquals(6, sends)
@@ -461,25 +472,88 @@ public class RoomCommandControllerTest {
     }
 
     @Test
-    public fun `initial RTC failure cancels the independent HTTP request`() = runTest {
-        val original = CompletableDeferred<Unit>()
-        var relay: Job? = null
+    public fun `HTTP can succeed after immediate or asynchronous RTC failure`() = runTest {
+        for (immediate in listOf(false, true)) {
+            val rtcFailure = XmaxError(XmaxErrorCode.RTC_ERROR, "send failed")
+            val original = CompletableDeferred<Unit>()
+            val relay = CompletableDeferred<Unit>()
+            val messages = mutableListOf<String>()
+            val relays = mutableListOf<String>()
+            val controller = RoomCommandController(
+                sendMessage = {
+                    messages += it
+                    if (immediate || messages.size > 1) throw rtcFailure
+                    original
+                },
+                scope = backgroundScope,
+                relayMessage = {
+                    relays += it
+                    relay.await()
+                },
+            )
+            val sending = command(controller)
+            runCurrent()
+            if (!immediate) original.completeExceptionally(rtcFailure)
+            advanceTimeBy(301)
+            runCurrent()
+            assertFalse(sending.isCompleted)
+            assertEquals(2, messages.size)
+            assertEquals(listOf(messages.first()), relays)
+            assertEquals(1, messages.toSet().size)
+
+            relay.complete(Unit)
+            runCurrent()
+            sending.await()
+            controller.close()
+        }
+    }
+
+    @Test
+    public fun `RTC retry deadline leaves the HTTP submission active`() = runTest {
+        val relay = CompletableDeferred<Unit>()
+        val rtcFailure = XmaxError(XmaxErrorCode.RTC_ERROR, "send failed")
         val controller = RoomCommandController(
-            sendMessage = { original },
+            sendMessage = { throw rtcFailure },
             scope = backgroundScope,
-            relayMessage = {
-                relay = currentCoroutineContext().job
-                awaitCancellation()
-            },
+            relayMessage = { relay.await() },
         )
         val sending = command(controller)
+        advanceTimeBy(6_001)
         runCurrent()
-        assertTrue(checkNotNull(relay).isActive)
-        val failure = XmaxError(XmaxErrorCode.RTC_ERROR, "send failed")
-        original.completeExceptionally(failure)
+        assertFalse(sending.isCompleted)
+
+        relay.complete(Unit)
         runCurrent()
-        assertSame(failure, runCatching { sending.await() }.exceptionOrNull())
-        assertTrue(checkNotNull(relay).isCancelled)
+        sending.await()
+        controller.close()
+    }
+
+    @Test
+    public fun `failure of both transports cancels dependent commands after the RTC retry window`() = runTest {
+        val rtcFailure = XmaxError(XmaxErrorCode.RTC_ERROR, "send failed")
+        val relayFailure = XmaxError(XmaxErrorCode.API_ERROR, "relay unavailable")
+        val messages = mutableListOf<String>()
+        val controller = RoomCommandController(
+            sendMessage = {
+                messages += it
+                throw rtcFailure
+            },
+            scope = backgroundScope,
+            relayMessage = { throw relayFailure },
+        )
+        val sending = command(controller)
+        val update = command(controller, RoomCommandController.Kind.CHANGE_CONDITION)
+        advanceTimeBy(4_001)
+        runCurrent()
+        assertEquals(6, messages.size)
+        assertFalse(sending.isCompleted)
+        assertFalse(update.isCompleted)
+
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertSame(rtcFailure, runCatching { sending.await() }.exceptionOrNull())
+        assertTrue(update.isCancelled)
+        assertEquals(1, messages.toSet().size)
         controller.close()
     }
 
