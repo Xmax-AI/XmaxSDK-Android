@@ -43,7 +43,7 @@ class DownlinkEncodingTest {
             assertEquals("[1024,1920]", params.getJSONArray("size").toString())
             assertEquals("[640,480]", params.getJSONArray("target_size").toString())
             assertEquals(500, params.getInt("min_bitrate"))
-            assertEquals(780, params.getInt("max_bitrate"))
+            assertEquals(1300, params.getInt("max_bitrate"))
             assertFalse(params.has("fps"))
         }
 
@@ -51,7 +51,7 @@ class DownlinkEncodingTest {
         val params = messages(rtc).last().getJSONObject("params")
         assertFalse(params.has("target_size"))
         assertEquals(500, params.getInt("min_bitrate"))
-        assertEquals(3127, params.getInt("max_bitrate"))
+        assertEquals(5212, params.getInt("max_bitrate"))
         room.leave()
     }
 
@@ -63,8 +63,8 @@ class DownlinkEncodingTest {
         val cases = listOf(
             Triple(RealtimeVideoFormat(2, 2, 1), 500, 500),
             Triple(RealtimeVideoFormat(224, 224, 30), 500, 500),
-            Triple(RealtimeVideoFormat(448, 448, 30), 500, 563),
-            Triple(RealtimeVideoFormat(1920, 1080, 24), 500, 3266),
+            Triple(RealtimeVideoFormat(448, 448, 30), 500, 939),
+            Triple(RealtimeVideoFormat(1920, 1080, 24), 500, 5444),
             Triple(RealtimeVideoFormat(3840, 2160, 30), 500, 10000),
         )
 
@@ -129,7 +129,7 @@ class DownlinkEncodingTest {
             for (event in messages(rtc).takeLast(3)) {
                 val params = event.getJSONObject("params")
                 assertEquals(500, params.getInt("min_bitrate"))
-                assertEquals(3127, params.getInt("max_bitrate"))
+                assertEquals(5212, params.getInt("max_bitrate"))
                 assertFalse(params.has("fps"))
             }
         }

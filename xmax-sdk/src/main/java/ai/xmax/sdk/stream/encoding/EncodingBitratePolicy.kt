@@ -25,7 +25,7 @@ internal object EncodingBitratePolicy {
     /**
      * The budget multiplier applied to reference bitrate estimates.
      */
-    private const val BITRATE_SCALE = 0.6
+    private const val BITRATE_SCALE = 1.0
 
     /**
      * Resolves default bitrate bounds from video dimensions and frame rate.

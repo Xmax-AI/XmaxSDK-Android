@@ -36,7 +36,7 @@ public class EncodingControllerTest {
                     height = 768,
                     frameRate = 30,
                     minimumBitrate = 500,
-                    maximumBitrate = 1_820,
+                    maximumBitrate = 3_033,
                     encoderPreference = VideoEncodingConfiguration.EncoderPreference.MAINTAIN_FRAMERATE,
                 ),
             ),
@@ -94,7 +94,7 @@ public class EncodingControllerTest {
                 maximum = null,
                 preference = RealtimeVideoEncoderPreference.AUTO,
                 expectedMinimum = 1_500,
-                expectedMaximum = 2_166,
+                expectedMaximum = 3_611,
                 expectedPreference = VideoEncodingConfiguration.EncoderPreference.AUTO,
             ),
             Case(
@@ -102,7 +102,7 @@ public class EncodingControllerTest {
                 maximum = null,
                 preference = RealtimeVideoEncoderPreference.MAINTAIN_QUALITY,
                 expectedMinimum = 500,
-                expectedMaximum = 2_166,
+                expectedMaximum = 3_611,
                 expectedPreference = VideoEncodingConfiguration.EncoderPreference.MAINTAIN_QUALITY,
             ),
         )
@@ -133,22 +133,22 @@ public class EncodingControllerTest {
     }
 
     @Test
-    public fun `configure scales interpolated and extrapolated default bitrates by 0_6 before rounding`() {
+    public fun `configure rounds interpolated and extrapolated default bitrates`() {
         val rtcManager = RtcManagingStub()
         val controller = EncodingController(rtcManager)
         data class Case(val width: Int, val height: Int, val fps: Int, val minimum: Int, val maximum: Int)
         val cases = listOf(
-            Case(1_920, 1_080, 30, 500, 3_780),
-            Case(1_920, 1_080, 24, 500, 3_266),
-            Case(832, 1_472, 24, 500, 2_166),
-            Case(1_472, 832, 24, 500, 2_166),
-            Case(1_024, 1_920, 30, 500, 3_619),
-            Case(1_024, 1_920, 24, 500, 3_127),
-            Case(1_024, 768, 24, 500, 1_572),
-            Case(1_920, 1_080, 120, 500, 7_800),
-            Case(3_840, 2_160, 30, 500, 15_120),
-            Case(120, 120, 30, 100, 100),
-            Case(1_920, 1_080, 1, 200, 200),
+            Case(1_920, 1_080, 30, 500, 6_300),
+            Case(1_920, 1_080, 24, 500, 5_444),
+            Case(832, 1_472, 24, 500, 3_611),
+            Case(1_472, 832, 24, 500, 3_611),
+            Case(1_024, 1_920, 30, 500, 6_031),
+            Case(1_024, 1_920, 24, 500, 5_212),
+            Case(1_024, 768, 24, 500, 2_620),
+            Case(1_920, 1_080, 120, 500, 13_000),
+            Case(3_840, 2_160, 30, 500, 25_200),
+            Case(120, 120, 30, 154, 154),
+            Case(1_920, 1_080, 1, 333, 333),
             Case(4, 4, 1, 100, 100),
         )
 
