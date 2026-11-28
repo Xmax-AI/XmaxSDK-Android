@@ -343,7 +343,7 @@ X2.1 media settings locally. The realtime service determines whether it can open
 ### Realtime beauty
 
 Realtime beauty is included in `ai.xmax:xmax-sdk` and is off by default. It processes
-decoded result frames on Android 11 or later for Agora, VeRTC, and TRTC sessions.
+decoded result frames for Agora, VeRTC, and TRTC sessions.
 SDK previews, remote video frame callbacks, and recordings from those callbacks share the processed result.
 
 ```kotlin
