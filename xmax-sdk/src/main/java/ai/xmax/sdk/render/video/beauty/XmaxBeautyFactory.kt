@@ -8,10 +8,9 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.beauty
+package ai.xmax.sdk.render.video.beauty
 
 import ai.xmax.sdk.RealtimeBeautyOption
-import ai.xmax.sdk.RealtimeBeautyProcessor
 import android.content.Context
 import android.os.Build
 

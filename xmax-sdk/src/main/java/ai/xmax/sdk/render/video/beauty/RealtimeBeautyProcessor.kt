@@ -8,7 +8,9 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk
+package ai.xmax.sdk.render.video.beauty
+
+import ai.xmax.sdk.RealtimeVideoFrame
 
 /**
  * Processes independently owned result frames.

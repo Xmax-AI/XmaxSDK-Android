@@ -16,6 +16,7 @@ import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

@@ -13,11 +13,12 @@ package ai.xmax.sdk.render.video
 
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.RealtimeMediaFrame
-import ai.xmax.sdk.RealtimeBeautyPixels
-import ai.xmax.sdk.RealtimeBeautyProcessor
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.render.video.beauty.RealtimeBeautyPixels
+import ai.xmax.sdk.render.video.beauty.RealtimeBeautyProcessor
+import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger

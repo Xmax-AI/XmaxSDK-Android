@@ -13,7 +13,6 @@ package ai.xmax.sdk.render
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.render.video.RealtimeMediaFrameDispatcher
-import ai.xmax.sdk.render.video.RealtimeBeautySession
 import ai.xmax.sdk.RealtimeBeautyErrorListener
 import ai.xmax.sdk.RealtimeBeautyOption
 import ai.xmax.sdk.XmaxLogger
@@ -23,7 +22,6 @@ import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxRealtimeVideoView
-import ai.xmax.sdk.beauty.XmaxBeautyFactory
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.media.interaction.InteractionFrame
@@ -31,6 +29,8 @@ import ai.xmax.sdk.render.trajectory.TrajectoryBinding
 import ai.xmax.sdk.render.trajectory.TrajectoryRegistry
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
+import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
+import ai.xmax.sdk.render.video.beauty.XmaxBeautyFactory
 import android.content.Context
 import androidx.annotation.MainThread
 import androidx.compose.ui.unit.IntSize

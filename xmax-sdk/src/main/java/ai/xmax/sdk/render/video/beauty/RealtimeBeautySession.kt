@@ -8,9 +8,8 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.render.video
+package ai.xmax.sdk.render.video.beauty
 
-import ai.xmax.sdk.RealtimeBeautyProcessor
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
@@ -57,9 +56,17 @@ internal class RealtimeBeautySession(
                 "Generated video beauty timed out",
             )
             if (closed.get()) return null
-            check(frame.hasSamePlaneSizes(output)) { "The video beauty processor changed the I420 layout" }
+
+            val samePlaneSizes = frame.withI420Planes { y, u, v ->
+                output.y.size == y.size && output.u.size == u.size && output.v.size == v.size
+            }
+            check(samePlaneSizes) { "The video beauty processor changed the I420 layout" }
             processedFirstFrame = true
-            frame.withBeautyPixels(output)
+            frame.withReplacedI420Planes(
+                output.y,
+                output.u,
+                output.v,
+            )
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (closed.compareAndSet(

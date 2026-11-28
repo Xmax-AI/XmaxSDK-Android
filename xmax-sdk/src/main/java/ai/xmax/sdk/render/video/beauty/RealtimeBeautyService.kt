@@ -8,7 +8,7 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.beauty
+package ai.xmax.sdk.render.video.beauty
 
 import android.app.Service
 import android.content.Intent

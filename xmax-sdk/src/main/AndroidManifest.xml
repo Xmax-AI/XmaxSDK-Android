@@ -8,7 +8,7 @@
 
     <application>
         <service
-            android:name=".beauty.RealtimeBeautyService"
+            android:name=".render.video.beauty.RealtimeBeautyService"
             android:exported="false"
             android:process=":xmax_beauty" />
     </application>

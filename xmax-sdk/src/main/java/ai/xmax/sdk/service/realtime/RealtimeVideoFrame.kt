@@ -71,33 +71,27 @@ public class RealtimeVideoFrame internal constructor(
     public val vData: ByteBuffer get() = ByteBuffer.wrap(v).asReadOnlyBuffer()
 
     /**
-     * Verifies that the processed output matches the frame's I420 plane sizes.
+     * Creates a frame with replacement I420 planes and the original dimensions and presentation metadata.
      *
-     * @param pixels The independently owned output planes.
-     * @return True when each plane has the expected size in bytes.
-     */
-    internal fun hasSamePlaneSizes(
-        pixels: RealtimeBeautyPixels,
-    ): Boolean =
-        pixels.y.size == y.size && pixels.u.size == u.size && pixels.v.size == v.size
-
-    /**
-     * Creates a frame with processed planes and the original presentation metadata.
+     * Each replacement plane must match the size of the corresponding original plane.
      *
-     * @param pixels The processed planes transferred to the resulting frame.
-     * @return The processed frame on the original timeline.
+     * @param yPlane The replacement Y plane transferred to the resulting frame.
+     * @param uPlane The replacement U plane transferred to the resulting frame.
+     * @param vPlane The replacement V plane transferred to the resulting frame.
      */
-    internal fun withBeautyPixels(
-        pixels: RealtimeBeautyPixels,
+    internal fun withReplacedI420Planes(
+        yPlane: ByteArray,
+        uPlane: ByteArray,
+        vPlane: ByteArray,
     ): RealtimeVideoFrame = RealtimeVideoFrame(
         width,
         height,
         presentationTimeUs,
         durationUs,
         rotationDegrees,
-        pixels.y,
-        pixels.u,
-        pixels.v,
+        yPlane,
+        uPlane,
+        vPlane,
     )
 
     /**
