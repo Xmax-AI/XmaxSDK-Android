@@ -43,7 +43,7 @@ public interface MediaServicing {
      * Selects the closest generation canvas without changing local media dimensions.
      *
      * @param size The media display dimensions, in pixels.
-     * @return The matching model bucket, or an area-limited, aligned canvas when buckets are absent.
+     * @return The model canvas with the closest aspect ratio.
      * @throws XmaxError If the media width or height is not positive.
      */
     public fun resolveGenerationSize(

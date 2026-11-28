@@ -1272,7 +1272,7 @@ public fun RealtimeScreen(
                             containerColor = Color(0xFF1C1C1E),
                         ) {
                             val model = realtimeManager.configuration.model
-                            model.supportedVideoFormats.ifEmpty { listOf(model.defaultCameraVideoFormat) }.forEach { format ->
+                            model.supportedVideoFormats.forEach { format ->
                                 val selected = cameraVideoFormat?.let {
                                     it.width == format.width && it.height == format.height
                                 } == true

@@ -130,7 +130,7 @@ public class RealtimeSessionServiceTest {
                 ApiBehavior.Success(JSONObject().put("sessionUid", "allocated").put("userUid", "business-user").put("modelExtra", extra)),
                 ApiBehavior.Success(JSONObject()),
             )
-            val error = expectXmaxError { RealtimeSessionService(api).createSession(RealtimeModel.X2_1) }
+            val error = expectXmaxError { RealtimeSessionService(api).createSession(RealtimeModel.X2_1.id) }
             assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
             assertEquals(ApiMethod.DELETE, api.requests.last().method)
             assertEquals("/session/allocated", api.requests.last().path)
@@ -161,7 +161,7 @@ public class RealtimeSessionServiceTest {
         )
         val service = RealtimeSessionService(apiService)
 
-        val session = service.createSession(RealtimeModel.X2_1)
+        val session = service.createSession(RealtimeModel.X2_1.id)
 
         assertEquals(
             RealtimeSession(
@@ -185,7 +185,7 @@ public class RealtimeSessionServiceTest {
 
     @Test
     public fun `automatic provider uses the response and leaves the request field absent`() = runTest {
-        for (model in RealtimeModel.entries) {
+        for (modelId in RealtimeModel.entries.map { it.id } + "future-model") {
             val api = RealtimeApiServiceStub(
                 ApiBehavior.Success(
                     JSONObject()
@@ -195,14 +195,14 @@ public class RealtimeSessionServiceTest {
                 ),
             )
 
-            val session = RealtimeSessionService(api).createSession(model)
+            val session = RealtimeSessionService(api).createSession(modelId)
 
             assertEquals(RtcProvider.AGORA, session.connection?.room?.provider)
             assertEquals("rtc-app", session.connection?.room?.appId)
             assertEquals("agora-user", session.connection?.room?.userId)
             assertEquals("agora-bot", session.connection?.botName)
             val body = JSONObject(api.requests.single().body!!)
-            assertEquals(model.id, body.getString("model"))
+            assertEquals(modelId, body.getString("model"))
             assertEquals(false, body.has("provider"))
         }
     }
@@ -219,7 +219,7 @@ public class RealtimeSessionServiceTest {
             )
 
             val session = RealtimeSessionService(api, requestedProvider = provider)
-                .createSession(RealtimeModel.X2_1_FIX)
+                .createSession(RealtimeModel.X2_1.id)
 
             val room = checkNotNull(session.connection?.room)
             assertEquals(provider, room.provider)
@@ -238,7 +238,7 @@ public class RealtimeSessionServiceTest {
             assertEquals(expectedUser, room.userId)
             assertEquals(expectedBot, session.connection?.botName)
             val body = JSONObject(api.requests.single().body!!)
-            assertEquals(RealtimeModel.X2_1_FIX.id, body.getString("model"))
+            assertEquals(RealtimeModel.X2_1.id, body.getString("model"))
             assertEquals(provider.id, body.getString("provider"))
         }
     }
@@ -253,8 +253,8 @@ public class RealtimeSessionServiceTest {
             ApiBehavior.Success(JSONObject()),
         )
         val service = RealtimeSessionService(api)
-        val model = RealtimeModel.X2_1_FIX
-        val session = service.createSession(model)
+        val modelId = RealtimeModel.X2_1.id
+        val session = service.createSession(modelId)
 
         val room = checkNotNull(session.connection?.room)
         assertEquals(RtcProvider.TRTC, room.provider)
@@ -263,7 +263,7 @@ public class RealtimeSessionServiceTest {
         assertEquals(false, JSONObject(api.requests.single().body!!).has("provider"))
 
         credentials.remove("private_map_key_with_string_room_id")
-        val error = expectXmaxError { service.createSession(model) }
+        val error = expectXmaxError { service.createSession(modelId) }
         assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
         assertEquals("/session/session", api.requests.last().path)
         assertEquals(ApiMethod.DELETE, api.requests.last().method)
@@ -288,7 +288,7 @@ public class RealtimeSessionServiceTest {
 
             val error = expectXmaxError {
                 RealtimeSessionService(api, requestedProvider = RtcProvider.VERTC)
-                    .createSession(RealtimeModel.X2_1_FIX)
+                    .createSession(RealtimeModel.X2_1.id)
             }
 
             assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
@@ -330,8 +330,10 @@ public class RealtimeSessionServiceTest {
                 .put("room_token", "volc-token")
                 .put("rtc_app_id", "volc-app")
                 .put("bot_name", botName)
-            if (!useSessionUser) {
+            if (!useSessionUser || botName == null) {
                 credentials.put("rtc_provider", "vertc")
+            }
+            if (!useSessionUser) {
                 credentials.put("user_id", "volc-user")
             }
             val apiService = RealtimeApiServiceStub(
@@ -343,7 +345,7 @@ public class RealtimeSessionServiceTest {
                 ),
             )
 
-            val session = RealtimeSessionService(apiService).createSession(RealtimeModel.X2_0)
+            val session = RealtimeSessionService(apiService).createSession(RealtimeModel.X2_1.id)
 
             assertEquals(
                 RealtimeSessionConnection(
@@ -375,7 +377,7 @@ public class RealtimeSessionServiceTest {
         )
         val service = RealtimeSessionService(apiService)
 
-        val session = service.createSession(RealtimeModel.X2_1)
+        val session = service.createSession(RealtimeModel.X2_1.id)
 
         assertEquals(
             RealtimeSessionConnection(
@@ -393,7 +395,7 @@ public class RealtimeSessionServiceTest {
         )
 
         val error = expectXmaxError {
-            service.createSession(RealtimeModel.X2_1)
+            service.createSession(RealtimeModel.X2_1.id)
         }
 
         assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)
@@ -413,7 +415,7 @@ public class RealtimeSessionServiceTest {
         )
 
         val error = expectXmaxError {
-            service.createSession(RealtimeModel.X2_1)
+            service.createSession(RealtimeModel.X2_1.id)
         }
 
         assertEquals(XmaxErrorCode.SESSION_ERROR, error.code)

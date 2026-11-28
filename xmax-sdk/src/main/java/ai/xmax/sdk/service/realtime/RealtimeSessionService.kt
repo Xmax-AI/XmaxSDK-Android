@@ -10,7 +10,6 @@
 
 package ai.xmax.sdk.service.realtime
 
-import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.service.network.ApiServicing
@@ -67,13 +66,13 @@ internal class RealtimeSessionService(
     /**
      * Creates a realtime session for the requested model.
      *
-     * @param model The model defining server capabilities and input constraints.
+     * @param modelId The model identifier sent to the service.
      * @return The server session identifier, state, and available RTC connection details.
      */
     override suspend fun createSession(
-        model: RealtimeModel,
+        modelId: String,
     ): RealtimeSession {
-        val body = JSONObject().put("model", model.id)
+        val body = JSONObject().put("model", modelId)
         requestedProvider?.let { body.put("provider", it.id) }
         val payload = apiService.post(
             path = "/session",
@@ -85,7 +84,6 @@ internal class RealtimeSessionService(
                 payload,
                 requiresConnection = true,
                 expectedProvider = requestedProvider,
-                defaultProvider = RtcProvider.VERTC.takeIf { model == RealtimeModel.X2_0 },
             ).also(::ensureSessionActive)
         } catch (
             error: Throwable,
@@ -250,14 +248,12 @@ internal class RealtimeSessionService(
      * @param payload The server business JSON to decode.
      * @param requiresConnection Whether complete RTC connection details are required.
      * @param expectedProvider The selected provider to validate against the creation response.
-     * @param defaultProvider The model's provider for legacy credentials without a provider or bot.
      * @return The server session identifier, state, and available RTC connection details.
      */
     private fun makeSession(
         payload: JSONObject,
         requiresConnection: Boolean,
         expectedProvider: RtcProvider? = null,
-        defaultProvider: RtcProvider? = null,
     ): RealtimeSession {
         val sessionId = payload.nonEmptyString("sessionUid") ?: throw XmaxError(
             code = XmaxErrorCode.SESSION_ERROR,
@@ -268,7 +264,6 @@ internal class RealtimeSessionService(
             payload.opt("modelExtra"),
             userId,
             expectedProvider,
-            defaultProvider,
         )
         if (requiresConnection && connection == null) {
             throw XmaxError(
@@ -293,7 +288,6 @@ internal class RealtimeSessionService(
      * @param modelExtra The model extension containing RTC join details.
      * @param sessionUserId The fallback VeRTC user identifier from the session.
      * @param expectedProvider The selected provider to validate against the returned provider.
-     * @param defaultProvider The model's provider for legacy credentials without a provider or bot.
      * @return Complete RTC connection details, or null when extension fields are unavailable.
      * @throws XmaxError If the response cannot confirm the requested provider.
      */
@@ -301,7 +295,6 @@ internal class RealtimeSessionService(
         modelExtra: Any?,
         sessionUserId: String?,
         expectedProvider: RtcProvider?,
-        defaultProvider: RtcProvider?,
     ): RealtimeSessionConnection? {
         val payload = when (modelExtra) {
             is JSONObject -> modelExtra
@@ -347,7 +340,7 @@ internal class RealtimeSessionService(
             payload.has("rtc_user_id") || payload.has("rtc_bot_id") -> return null
             payload.nonEmptyString("bot_name") != null || payload.nonEmptyString("user_id") != null ->
                 RtcProvider.VERTC
-            else -> defaultProvider ?: return null
+            else -> return null
         }
 
         return when (provider) {

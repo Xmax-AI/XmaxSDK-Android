@@ -12,6 +12,7 @@
 package ai.xmax.sdk.stream.room
 
 import ai.xmax.sdk.support.agoraRoomJoinConfiguration
+import ai.xmax.sdk.RealtimeConfiguration
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RealtimePoint
@@ -301,12 +302,12 @@ public class RoomControllerTest {
     }
 
     @Test
-    public fun `models with redundancy disabled send commands once over RTC`() = runTest {
+    public fun `X21 Flash and unknown models send commands once over RTC on every provider`() = runTest {
         val cases = listOf(
-            RealtimeModel.X2_1_FLASH to RtcProvider.AGORA,
-            RealtimeModel.X2_0 to RtcProvider.VERTC,
-        )
-        for ((model, provider) in cases) {
+            RealtimeConfiguration(model = RealtimeModel.X2_1_FLASH),
+            RealtimeConfiguration(model = "x2.1.1-preview-cn"),
+        ).flatMap { configuration -> RtcProvider.entries.map { provider -> configuration to provider } }
+        for ((configuration, provider) in cases) {
             val rtc = RtcManagingStub()
             val relays = mutableListOf<String>()
             val controller = RoomController(
@@ -314,7 +315,7 @@ public class RoomControllerTest {
                 heartbeat = RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
                 commandScope = backgroundScope,
                 relayMessage = { relays += it },
-                redundantSignalingEnabled = model.redundantSignalingEnabled,
+                redundantSignalingEnabled = configuration.redundantSignalingEnabled,
             )
             controller.join(connection(provider)) {}
             val format = RealtimeVideoFormat(704, 1280, 30)
@@ -336,11 +337,8 @@ public class RoomControllerTest {
     }
 
     @Test
-    public fun `enabled models relay and retry commands on every provider until acknowledged`() = runTest {
-        val cases = listOf(RealtimeModel.X2_1, RealtimeModel.X2_1_FIX).flatMap { model ->
-            RtcProvider.entries.map { provider -> model to provider }
-        }
-        for ((model, provider) in cases) {
+    public fun `X21 relays and retries commands on every provider until acknowledged`() = runTest {
+        for (provider in RtcProvider.entries) {
             val rtc = RtcManagingStub()
             val relays = mutableListOf<String>()
             val controller = RoomController(
@@ -348,7 +346,7 @@ public class RoomControllerTest {
                 heartbeat = RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
                 commandScope = backgroundScope,
                 relayMessage = { relays += it },
-                redundantSignalingEnabled = model.redundantSignalingEnabled,
+                redundantSignalingEnabled = RealtimeConfiguration(model = "x2.1").redundantSignalingEnabled,
             )
             controller.join(connection(provider)) {}
             try {

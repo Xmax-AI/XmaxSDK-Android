@@ -116,6 +116,18 @@ class XmaxRealtimeManagerTest {
     }
 
     @Test
+    fun `unknown model uses the X21 camera defaults and keeps the requested model ID`() = runTest {
+        val configuration = RealtimeConfiguration(model = "future-model")
+        val f = Fixture(StandardTestDispatcher(testScheduler), configuration = configuration)
+        val local = f.manager.createLocalCameraStream()
+
+        assertEquals(RealtimeModel.X2_1.defaultCameraVideoFormat, local.videoTrack?.videoFormat)
+        f.manager.connect(local)
+        assertEquals("future-model", f.session.requestedModelId)
+        f.manager.close()
+    }
+
+    @Test
     fun `default camera uses x21 format and preset updates preserve preview`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val local = f.manager.createLocalCameraStream()
@@ -1981,7 +1993,10 @@ private class SessionStub : RealtimeSessionServicing {
     val heartbeatCalls = mutableListOf<Pair<String, Int>>()
     var count = 0
     val closed = mutableListOf<String>()
-    override suspend fun createSession(model: RealtimeModel): RealtimeSession {
+    var requestedModelId: String? = null
+        private set
+    override suspend fun createSession(modelId: String): RealtimeSession {
+        requestedModelId = modelId
         createError?.let { throw it }
         withContext(NonCancellable) { createBarrier?.await() }
         return RealtimeSession("session-${++count}", userId = "local", status = "ACTIVE", closeReason = null, connection = RealtimeSessionConnection(agoraRoomJoinConfiguration("room-$count", "local", "token"), "bot"))

@@ -43,7 +43,7 @@ public class ApiServiceTest {
             )
             for (result in responses) {
                 logs.clear()
-                val body = JSONObject().put("model", "x2.1-fix").put("provider", "vertc")
+                val body = JSONObject().put("model", "x2.1").put("provider", "vertc")
                 val service = ApiService(
                     apiKey = "private-api-key",
                     baseUrl = "https://api.example.test/v1",
@@ -58,7 +58,7 @@ public class ApiServiceTest {
                 val message = logs.single()
                 assertTrue(message.contains("POST /session"))
                 assertTrue(message.contains("│  {\n"))
-                assertTrue(message.contains("│    \"model\": \"x2.1-fix\""))
+                assertTrue(message.contains("│    \"model\": \"x2.1\""))
                 assertTrue(message.contains("│    \"provider\": \"vertc\""))
                 assertTrue(message.contains("│  }\n"))
                 val durationStart = message.indexOf(XmaxLogger.localized("耗时：", "Duration: "))
@@ -140,7 +140,7 @@ public class ApiServiceTest {
             )
         }
 
-        services.forEach { it.post("/session", JSONObject().put("model", "x2.0")) }
+        services.forEach { it.post("/session", JSONObject().put("model", "x2.1")) }
         services.forEach { it.get("/cos/sts") }
 
         assertEquals(
@@ -334,7 +334,7 @@ public class ApiServiceTest {
         val message = ApiLogger.responseMessage(
             method = ApiMethod.POST,
             path = "/session",
-            requestBody = """{"model":"x2.1-fix"}""",
+            requestBody = """{"model":"x2.1"}""",
             response = response,
             durationMs = 42,
         )
@@ -342,7 +342,7 @@ public class ApiServiceTest {
         assertTrue(message.contains("POST /session"))
         assertTrue(message.contains("201"))
         assertTrue(message.contains("42 ms"))
-        assertTrue(message.contains("│  {\n│    \"model\": \"x2.1-fix\"\n│  }\n"))
+        assertTrue(message.contains("│  {\n│    \"model\": \"x2.1\"\n│  }\n"))
         val responseLabel = XmaxLogger.localized("响应：", "Response: ")
         assertTrue(message.endsWith("├─ $responseLabel${response.body.size} bytes\n│  {\n│    \"success\": true\n└─ }"))
         assertFalse(message.contains("X-Api-Key"))

@@ -292,15 +292,7 @@ public interface XmaxRealtimeManaging {
     private fun resolveCameraPreset(
         preset: RealtimeCameraPreset,
     ): RealtimeVideoFormat {
-        val model = configuration.model
-        val formats = model.supportedVideoFormats
-        if (formats.isEmpty()) return RealtimeVideoFormat(
-            preset.size.width,
-            preset.size.height,
-            model.defaultFrameRate,
-        )
-
-        return formats.firstOrNull {
+        return configuration.model.supportedVideoFormats.firstOrNull {
             it.width == preset.size.width && it.height == preset.size.height
         } ?: throw XmaxError(
             XmaxErrorCode.INVALID_CONFIGURATION,

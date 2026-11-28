@@ -17,7 +17,7 @@ package ai.xmax.sdk
  *
  * @property id The model identifier sent to the server.
  * @property displayName The display name shown to developers and users.
- * @property maximumInputPixels The maximum local frame pixel area; also limits generation canvases when fixed buckets are absent.
+ * @property maximumInputPixels The maximum local frame pixel area.
  * @property cameraPresets The fixed resolution buckets supported by the model.
  * @property redundantSignalingEnabled Whether generation commands use RTC retries and HTTP relay; defaults to false.
  */
@@ -62,27 +62,6 @@ public enum class RealtimeModel(
         ),
     ),
 
-    /**
-     * The X2.0 realtime generation model.
-     */
-    X2_0(
-        id = "x2.0",
-        displayName = "X2.0",
-        maximumInputPixels = 1_280_000,
-        cameraPresets = emptyList(),
-    ),
-
-    /**
-     * The X2.1 Fix model for realtime testing.
-     */
-    X2_1_FIX(
-        id = "x2-1-fix",
-        displayName = "X2.1 Fix",
-        maximumInputPixels = X2_1.maximumInputPixels,
-        cameraPresets = X2_1.cameraPresets,
-        redundantSignalingEnabled = true,
-    ),
-
     ;
 
     /**
@@ -90,7 +69,6 @@ public enum class RealtimeModel(
      * defaults.
      * Images, local videos, and server-read videos retain their input aspect ratio; the server fits
      * them into the closest model canvas.
-     * An empty list selects canvases using pixel-area bounds and model alignment instead of fixed sizes.
      */
     public val supportedVideoFormats: List<RealtimeVideoFormat>
         get() = cameraPresets.map { preset ->
@@ -102,10 +80,10 @@ public enum class RealtimeModel(
         }
 
     /**
-     * The minimum local media and uplink pixel area; also limits variable generation canvases.
+     * The minimum local media and uplink pixel area.
      */
     public val minimumInputPixels: Int
-        get() = if (this == X2_0) 600_000 else 200_000
+        get() = 200_000
 
     /**
      * The alignment required for each input dimension when fixed resolution buckets are absent.
@@ -126,7 +104,6 @@ public enum class RealtimeModel(
         get() {
             val formats = supportedVideoFormats
             return formats.firstOrNull { it.width < it.height }
-                ?: formats.firstOrNull()
-                ?: RealtimeVideoFormat(832, 1472, defaultFrameRate)
+                ?: formats.first()
         }
 }

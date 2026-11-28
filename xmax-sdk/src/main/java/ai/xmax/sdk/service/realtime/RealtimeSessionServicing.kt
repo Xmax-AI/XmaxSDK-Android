@@ -10,8 +10,6 @@
 
 package ai.xmax.sdk.service.realtime
 
-import ai.xmax.sdk.RealtimeModel
-
 /**
  * An interface for session requests and heartbeat lifecycle.
  */
@@ -20,11 +18,11 @@ internal interface RealtimeSessionServicing {
     /**
      * Creates a realtime session for the requested model.
      *
-     * @param model The model defining server capabilities and input constraints.
+     * @param modelId The model identifier sent to the service.
      * @return The server session identifier, state, and available RTC connection details.
      */
     suspend fun createSession(
-        model: RealtimeModel,
+        modelId: String,
     ): RealtimeSession
 
     /**

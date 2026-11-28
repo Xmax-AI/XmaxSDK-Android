@@ -50,7 +50,7 @@ class XmaxRealtimeConnectionManagerTest {
             nowNanos = { (sessionElapsedMs + testScheduler.currentTime) * 1_000_000L },
         )
         manager.connect(
-            model = RealtimeModel.X2_1,
+            modelId = RealtimeModel.X2_1.id,
             videoFormat = RealtimeVideoFormat(704, 1280, 24),
             includeLocalAudio = false,
             cameraWarmupMs = 250L,
@@ -76,7 +76,7 @@ class XmaxRealtimeConnectionManagerTest {
         )
         suspend fun connect() {
             manager.connect(
-                model = RealtimeModel.X2_1,
+                modelId = RealtimeModel.X2_1.id,
                 videoFormat = RealtimeVideoFormat(704, 1280, 24),
                 includeLocalAudio = false,
                 isCurrent = { true },
@@ -119,7 +119,7 @@ class XmaxRealtimeConnectionManagerTest {
         assertEquals(1, service.heartbeatCalls.size)
 
         now = 20_000_000_000L
-        service.modelId = "model-instance-2"
+        service.modelInstanceId = "model-instance-2"
         connect()
         assertEquals("model-instance-2", manager.currentSession?.modelId)
         now += 800_000_000L
@@ -137,7 +137,7 @@ class XmaxRealtimeConnectionManagerTest {
         val stream = StreamControllerStub()
         val manager = XmaxRealtimeConnectionManager(service, InteractionControllerStub(), RenderControllerStub(), stream, RtcManagingStub())
         manager.connect(
-            model = RealtimeModel.X2_1_FIX,
+            modelId = RealtimeModel.X2_1.id,
             videoFormat = RealtimeVideoFormat(1080, 1920, 24),
             includeLocalAudio = false,
             isCurrent = { true },
@@ -183,7 +183,7 @@ class XmaxRealtimeConnectionManagerTest {
                 nowNanos = { now },
             )
             manager.connect(
-                model = RealtimeModel.X2_1,
+                modelId = RealtimeModel.X2_1.id,
                 videoFormat = RealtimeVideoFormat(704, 1280, 24),
                 includeLocalAudio = false,
                 isCurrent = { true },
@@ -210,7 +210,7 @@ class XmaxRealtimeConnectionManagerTest {
         )
 
         val remoteStream = manager.connect(
-            model = RealtimeModel.X2_1,
+            modelId = RealtimeModel.X2_1.id,
             videoFormat = RealtimeVideoFormat(704, 1280, 24),
             includeLocalAudio = false,
             isCurrent = { true },
@@ -255,7 +255,7 @@ class XmaxRealtimeConnectionManagerTest {
 
         val error = try {
             manager.connect(
-                model = RealtimeModel.X2_1,
+                modelId = RealtimeModel.X2_1.id,
                 videoFormat = RealtimeVideoFormat(704, 1280, 24),
                 includeLocalAudio = false,
                 isCurrent = { true },
@@ -287,13 +287,13 @@ private class SessionServiceStub(
     var heartbeatStarted = false
     val heartbeatCalls = mutableListOf<Pair<String, Int>>()
     val closedSessionIds = mutableListOf<String>()
-    var modelId = "model-instance-1"
+    var modelInstanceId = "model-instance-1"
     var room = agoraRoomJoinConfiguration("room-id", "user-id", "room-token")
     var onRenewed: ((RealtimeSession) -> Unit)? = null
 
-    override suspend fun createSession(model: RealtimeModel): RealtimeSession = RealtimeSession(
+    override suspend fun createSession(modelId: String): RealtimeSession = RealtimeSession(
         id = "session-id",
-        modelId = modelId,
+        modelId = modelInstanceId,
         userId = "user-id",
         status = "ACTIVE",
         connection = RealtimeSessionConnection(

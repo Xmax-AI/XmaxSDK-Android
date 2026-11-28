@@ -225,8 +225,7 @@ A session must confirm an explicitly selected provider before joining.
 
 #### Volcengine RTC
 
-When using an XmaxSDK version that supports `RealtimeModel.X2_0`, add the following repositories
-in `settings.gradle.kts` for sessions routed to Volcengine RTC.
+Add the following repositories in `settings.gradle.kts` for sessions routed to Volcengine RTC.
 
 ```kotlin
 dependencyResolutionManagement {
@@ -259,8 +258,6 @@ val realtime = client.createRealtimeManager(
     ),
 )
 ```
-
-`RealtimeModel.X2_1_FIX` uses the development realtime endpoint.
 
 Enable RTS Advanced on the Volcengine application that serves the session for generation messages
 larger than 1 KiB. See the
@@ -329,6 +326,19 @@ realtime.close()
 ```
 
 Omit `camera` to prefer the front camera. Use `captureFormat = RealtimeCameraCaptureFormat(3840, 2160)` to prefer 4K input while keeping the output dimensions set by `videoFormat`. Use `mirror` to override automatic mirroring and `warmupMs` to set a warmup period that overlaps session setup and room entry.
+
+### Realtime model IDs
+
+Pass a string as the `model` argument when your app gets a model ID from its own configuration or service.
+
+```kotlin
+val realtime = client.createRealtimeManager(
+    configuration = RealtimeConfiguration(model = "your-model-id"),
+)
+```
+
+The SDK sends the ID as provided. Known IDs use their built-in media settings, and other IDs use
+X2.1 media settings locally. The realtime service determines whether it can open a session for the ID.
 
 ### Realtime beauty
 

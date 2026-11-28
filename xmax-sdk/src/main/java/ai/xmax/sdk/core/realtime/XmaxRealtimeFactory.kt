@@ -203,7 +203,7 @@ internal object XmaxRealtimeFactory {
             rtcManager = rtcManager,
             roomController = RoomController(
                 rtcManager = rtcManager,
-                redundantSignalingEnabled = configuration.model.redundantSignalingEnabled,
+                redundantSignalingEnabled = configuration.redundantSignalingEnabled,
                 relayMessage = { message ->
                     val session = connectionManager.currentSession
                     if (session?.modelId == null) {

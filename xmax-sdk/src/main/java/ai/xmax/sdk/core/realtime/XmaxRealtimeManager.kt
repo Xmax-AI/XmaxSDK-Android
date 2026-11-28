@@ -903,7 +903,7 @@ internal class XmaxRealtimeManager(
             if (resetGeneration) generationManager.reset()
             val publishLocalMedia = mediaController.networkVideoReference == null
             val remote = connectionManager.connect(
-                configuration.model,
+                configuration.requestedModelId,
                 videoFormat,
                 mediaController.hasAudio,
                 publishLocalMedia = publishLocalMedia,

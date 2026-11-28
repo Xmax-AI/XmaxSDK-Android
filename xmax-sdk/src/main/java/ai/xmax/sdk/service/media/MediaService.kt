@@ -50,12 +50,10 @@ internal class MediaService(
         }
 
         val aspect = size.width.toDouble() / size.height
-        return model.supportedVideoFormats.map { IntSize(
-            it.width,
-            it.height,
-        ) }.minByOrNull { bucket ->
-            abs(ln(aspect / (bucket.width.toDouble() / bucket.height)))
-        } ?: resolveGenerationCanvas(size)
+        val format = model.supportedVideoFormats.minBy { candidate ->
+            abs(ln(aspect / (candidate.width.toDouble() / candidate.height)))
+        }
+        return IntSize(format.width, format.height)
     }
 
     /**
@@ -79,36 +77,19 @@ internal class MediaService(
             )
         }
 
-        val buckets = model.supportedVideoFormats.map { IntSize(
-            it.width,
-            it.height,
-        ) }
-        val pixelLimits = model.minimumInputPixels..model.maximumInputPixels
         if (source == RealtimeMediaSource.CAMERA) {
-            if (buckets.isNotEmpty()) {
-                if (size in buckets) return size
+            val buckets = model.supportedVideoFormats.map { IntSize(it.width, it.height) }
+            if (size in buckets) return size
 
-                val supportedSizes = buckets.joinToString { "${it.width}×${it.height}" }
-                throw XmaxError(
-                    code = XmaxErrorCode.INVALID_CONFIGURATION,
-                    message = "Model ${model.id} does not support camera resolution " +
-                        "${size.width}×${size.height}. Supported resolutions: $supportedSizes",
-                )
-            }
-
-            val pixels = size.width.toLong() * size.height
-            val alignment = model.inputSizeAlignment
-            if (pixels in pixelLimits.first.toLong()..pixelLimits.last.toLong() &&
-                size.width % alignment == 0 && size.height % alignment == 0
-            ) return size
-
+            val supportedSizes = buckets.joinToString { "${it.width}×${it.height}" }
             throw XmaxError(
                 code = XmaxErrorCode.INVALID_CONFIGURATION,
-                message = "Model ${model.id} requires camera dimensions divisible by $alignment " +
-                    "and a pixel area in ${pixelLimits.first}..${pixelLimits.last}",
+                message = "Model ${model.id} does not support camera resolution " +
+                    "${size.width}×${size.height}. Supported resolutions: $supportedSizes",
             )
         }
 
+        val pixelLimits = model.minimumInputPixels..model.maximumInputPixels
         val pixels = size.width.toDouble() * size.height
         val targetPixels = pixels.coerceIn(
             pixelLimits.first.toDouble(),
@@ -225,69 +206,6 @@ internal class MediaService(
     }
 
     /**
-     * Resolves a canvas within model area and alignment constraints when no fixed buckets exist.
-     *
-     * @param size The media input dimensions, in pixels.
-     * @return Canvas dimensions within the model's pixel-area bounds.
-     */
-    private fun resolveGenerationCanvas(
-        size: IntSize,
-    ): IntSize {
-        val width = size.width
-        val height = size.height
-        if (width <= 0 || height <= 0) {
-            throw XmaxError(
-                code = XmaxErrorCode.INVALID_CONFIGURATION,
-                message = "Image width and height must be greater than zero",
-            )
-        }
-
-        val pixels = width.toLong() * height.toLong()
-        val scale: Double
-        val rounding: (Double) -> Double
-        when {
-            pixels < model.minimumInputPixels -> {
-                scale = sqrt(model.minimumInputPixels.toDouble() / pixels)
-                rounding = ::ceil
-            }
-            pixels > model.maximumInputPixels -> {
-                scale = sqrt(model.maximumInputPixels.toDouble() / pixels)
-                rounding = ::floor
-            }
-            else -> {
-                scale = 1.0
-                rounding = ::round
-            }
-        }
-
-        val alignedWidth = alignedDimension(
-            width,
-            scale,
-            rounding,
-        )
-        val alignedHeight = alignedDimension(
-            height,
-            scale,
-            rounding,
-        )
-        val alignedPixels = alignedWidth.toLong() * alignedHeight.toLong()
-        if (alignedPixels in model.minimumInputPixels.toLong()..model.maximumInputPixels.toLong()) {
-            return IntSize(
-                alignedWidth,
-                alignedHeight,
-            )
-        }
-
-        // Independent alignment can exceed area bounds near an edge; choose the valid dimensions closest to the target.
-        return boundedAlignedSize(
-            width = size.width * scale,
-            height = size.height * scale,
-            alignment = model.inputSizeAlignment,
-            pixelLimits = model.minimumInputPixels..model.maximumInputPixels,
-        )
-    }
-
-    /**
      * Selects the closest dimensions satisfying area and alignment limits.
      *
      * @param width The scaled target width, in pixels.
@@ -334,21 +252,4 @@ internal class MediaService(
 
         return bestSize
     }
-
-    /**
-     * Scales and rounds one dimension to model alignment.
-     *
-     * @param dimension The pixel dimension to scale.
-     * @param scale The scale relative to the baseline.
-     * @param rounding The rounding function for the scaled value.
-     * @return The aligned pixel dimension.
-     */
-    private fun alignedDimension(
-        dimension: Int,
-        scale: Double,
-        rounding: (Double) -> Double,
-    ): Int = maxOf(
-        rounding(dimension * scale / model.inputSizeAlignment).toInt() * model.inputSizeAlignment,
-        model.inputSizeAlignment,
-    )
 }

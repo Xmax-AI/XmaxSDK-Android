@@ -349,7 +349,7 @@ internal class XmaxRealtimeConnectionManager(
      * connection resources while preserving the original error or cancellation; heartbeat failures
      * are forwarded for lifecycle cleanup.
      *
-     * @param model The model defining server capabilities and input constraints.
+     * @param modelId The server model identifier for the new session.
      * @param videoFormat Video dimensions, frame rate, and uplink encoding options.
      * @param includeLocalAudio Whether to publish local audio alongside video.
      * @param publishLocalMedia Whether to publish local media; false for server-read network video, true by
@@ -360,7 +360,7 @@ internal class XmaxRealtimeConnectionManager(
      * @param onHeartbeatFailure Receives the session identifier and error when renewal fails.
      */
     suspend fun connect(
-        model: RealtimeModel,
+        modelId: String,
         videoFormat: RealtimeVideoFormat,
         includeLocalAudio: Boolean,
         publishLocalMedia: Boolean = true,
@@ -381,7 +381,7 @@ internal class XmaxRealtimeConnectionManager(
 
         try {
             timing?.mark(RealtimeTiming.Stage.SESSION_START)
-            session = sessionService.createSession(model)
+            session = sessionService.createSession(modelId)
             timing?.mark(RealtimeTiming.Stage.SESSION_END)
             ensureCurrent(isCurrent)
             val connection = session.connection ?: throw XmaxError(

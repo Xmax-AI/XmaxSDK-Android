@@ -133,7 +133,7 @@ public class XmaxClient internal constructor(
      * Creates a manager for local media inputs and realtime generation.
      *
      * Requires an Android context supplied when creating the client. Each manager owns its media
-     * and connection lifecycle. X2.1 Fix uses the development endpoint. Other models use the client environment.
+     * and connection lifecycle and uses the client's realtime service environment.
      *
      * @param configuration The model and realtime settings.
      * @return A realtime manager with independent media and connection ownership.
@@ -150,7 +150,7 @@ public class XmaxClient internal constructor(
 
         val realtimeApiService = ApiService(
             apiKey = this.configuration.apiKey,
-            baseUrl = this.configuration.environment.realtimeApiBaseUrl(configuration.model),
+            baseUrl = this.configuration.environment.realtimeApiBaseUrl,
         )
 
         return XmaxRealtimeManager(

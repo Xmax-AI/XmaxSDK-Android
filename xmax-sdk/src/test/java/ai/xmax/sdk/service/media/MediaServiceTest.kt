@@ -69,25 +69,11 @@ class MediaServiceTest {
             model.supportedVideoFormats.map { IntSize(it.width, it.height) }.forEach { assertEquals(it, service.resolveMediaSize(it, RealtimeMediaSource.CAMERA)) }
             val format = model.defaultCameraVideoFormat
             assertEquals(IntSize(format.width, format.height), service.resolveMediaSize(IntSize(format.width, format.height), RealtimeMediaSource.CAMERA))
-            if (model.supportedVideoFormats.isEmpty()) return@forEach
             listOf(IntSize(832, 1472), IntSize(1920, 1024), IntSize(1024, 1920), IntSize(512, 960),
                 IntSize(2048, 3840), IntSize(1120, 1120), IntSize(0, 1920)).forEach { size ->
                 val error = assertThrows(XmaxError::class.java) { service.resolveMediaSize(size, RealtimeMediaSource.CAMERA) }
                 assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, error.code)
             }
-        }
-    }
-
-    @Test
-    fun `X20 camera formats retain the requested aligned dimensions`() {
-        val service = MediaService(RealtimeModel.X2_0)
-        for (size in listOf(IntSize(832, 1472), IntSize(1472, 832), IntSize(960, 960))) {
-            assertEquals(size, service.resolveMediaSize(size, RealtimeMediaSource.CAMERA))
-        }
-        for (size in listOf(IntSize(832, 1468), IntSize(512, 512), IntSize(1920, 1088))) {
-            assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, assertThrows(XmaxError::class.java) {
-                service.resolveMediaSize(size, RealtimeMediaSource.CAMERA)
-            }.code)
         }
     }
 
