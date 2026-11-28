@@ -559,6 +559,70 @@ class StreamControllerTest {
         controller.disconnect()
     }
 
+    /**
+     * Restores audio on a replacement result stream after the current task has activated it.
+     */
+    @Test
+    fun `republished result restores audio only after task activation`() = runTest {
+        val rtc = RtcManagingStub()
+        val controller = StreamController(
+            rtcManager = rtc,
+            roomController = RoomController(
+                rtc,
+                RoomHeartbeat(
+                    rtc,
+                    sleeper = { awaitCancellation() },
+                    scope = backgroundScope,
+                ),
+            ),
+            encodingController = EncodingStub,
+            qualityController = QualityStub,
+            generationScope = backgroundScope,
+            renderDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val connection = RealtimeSessionConnection(
+            room = agoraRoomJoinConfiguration(
+                "room-id",
+                "user-id",
+                "room-token",
+            ),
+            botName = "bot-id",
+        )
+
+        controller.connect(connection, includeLocalAudio = false) {}
+        val confirmation = controller.beginGeneration(
+            taskId = "task-id",
+            videoFormat = RealtimeVideoFormat(704, 1280, 24),
+            context = RealtimeContext("prompt"),
+        )
+        rtc.emitRemoteVideoPublished("bot-id", true)
+        confirmation.await()
+        rtc.emitRemoteVideoPublished("bot-id", false)
+        rtc.emitRemoteVideoPublished("bot-id", true)
+        assertTrue(rtc.calls.filterIsInstance<RtcManagingCall.SubscribeRemoteAudio>().isEmpty())
+
+        controller.activateRemoteAudio()
+        rtc.emitRemoteVideoPublished("bot-id", false)
+        controller.setRemoteAudioVolume(0.6f)
+        val replacementStart = rtc.calls.size
+        rtc.emitRemoteVideoPublished("bot-id", true)
+        rtc.emitRemoteVideoPublished("bot-id", true)
+
+        assertEquals(
+            listOf(
+                RtcManagingCall.SubscribeRemoteVideo("bot-id", true),
+                RtcManagingCall.SetRemoteAudioVolume(60, "bot-id"),
+                RtcManagingCall.SubscribeRemoteAudio("bot-id", true),
+            ),
+            rtc.calls.drop(replacementStart),
+        )
+        assertEquals(
+            listOf(true, false, true),
+            rtc.calls.filterIsInstance<RtcManagingCall.SubscribeRemoteAudio>().map { it.subscribe },
+        )
+        controller.disconnect()
+    }
+
     @Test
     fun `camera stream can start another generation after stopping`() = runTest {
         val rtc = RtcManagingStub()
@@ -624,6 +688,10 @@ class StreamControllerTest {
         rtc.emitSeiMessage(remoteStream, "next-task-id")
         restarted.await()
         assertEquals(listOf(remoteStream, remoteStream), remoteEvents.filterNotNull())
+        assertEquals(
+            listOf(true, false),
+            rtc.calls.filterIsInstance<RtcManagingCall.SubscribeRemoteAudio>().map { it.subscribe },
+        )
 
         controller.disconnect()
         assertTrue(rtc.calls.contains(RtcManagingCall.UnpublishLocalVideo))

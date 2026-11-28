@@ -625,18 +625,21 @@ internal class StreamController(
     }
 
     /**
-     * Subscribes to generated audio after remote video is ready.
+     * Subscribes to generated audio after remote video is ready and keeps it enabled for the task.
      */
     override fun activateRemoteAudio() {
         eventGate.withLock {
-            val remoteStream = synchronized(stateLock) {
-                if (state.generationTask == null) null else state.activeRemoteStream
+            val (task, stream) = synchronized(stateLock) {
+                val task = state.generationTask
+                val stream = state.activeRemoteStream
+                if (task != null && stream != null) task to stream else null
             } ?: throw XmaxError(
                 XmaxErrorCode.RTC_ERROR,
                 "Remote generation audio stream is unavailable",
             )
 
-            subscribeRemoteAudio(remoteStream.userId)
+            subscribeRemoteAudio(stream.userId)
+            synchronized(stateLock) { task.remoteAudioActivated = true }
         }
     }
 
@@ -849,7 +852,7 @@ internal class StreamController(
     }
 
     /**
-     * Confirms result-stream readiness for the current task, ignoring other tasks.
+     * Confirms the current result stream and restores audio already activated for the task.
      *
      * @param stream The remote stream identified by room and user.
      */
@@ -857,10 +860,10 @@ internal class StreamController(
         stream: RemoteStream,
     ) {
         eventGate.withLock {
-            val taskId: String
+            val task: GenerationTask
             val waiter: GenerationWaiter?
             synchronized(stateLock) {
-                val task = state.generationTask ?: return
+                task = state.generationTask ?: return
                 if (stream.roomId != state.roomId || stream.userId !in state.subscribedRemoteUserIds ||
                     (state.botName.isNotEmpty() && stream.userId != state.botName)
                 ) return
@@ -869,23 +872,26 @@ internal class StreamController(
                 if (waiter != null && !waiter.signalSent) return
 
                 if (waiter == null && state.activeRemoteStream == stream) return
-
-                taskId = task.id
             }
 
             try {
-                waiter?.timing?.confirmRemoteStream(taskId)
+                waiter?.timing?.confirmRemoteStream(task.id)
                 remoteStreamListener(stream)
                 qualityController.setDownlinkVideoStatisticsUser(stream.userId)
-                synchronized(stateLock) {
-                    if (state.generationTask?.id == taskId) state.activeRemoteStream = stream
+                val restoreAudio = synchronized(stateLock) {
+                    if (state.generationTask !== task) return
+
+                    state.activeRemoteStream = stream
+                    task.remoteAudioActivated
                 }
-                resolveGenerationStart(taskId)
+                if (restoreAudio) subscribeRemoteAudio(stream.userId)
+
+                resolveGenerationStart(task.id)
             } catch (
                 error: Throwable,
             ) {
                 if (waiter != null) rejectGenerationStart(
-                    taskId,
+                    task.id,
                     XmaxError.from(error),
                 )
                 else reportError(XmaxError.from(error))
@@ -1256,7 +1262,7 @@ internal class StreamController(
     )
 
     /**
-     * The generation kind and completion state of the current task.
+     * The current task's generation kind, audio activation, and completion state.
      *
      * @property id The identifier associating generation requests, signals, and result frames.
      * @property isNetworkVideo Whether this task reads network video directly on the server.
@@ -1265,6 +1271,11 @@ internal class StreamController(
         val id: String,
         val isNetworkVideo: Boolean,
     ) {
+
+        /**
+         * Whether result audio has been activated and should follow replacement streams for this task.
+         */
+        var remoteAudioActivated = false
 
         /**
          * Whether the network video task is ready to deliver completion.
