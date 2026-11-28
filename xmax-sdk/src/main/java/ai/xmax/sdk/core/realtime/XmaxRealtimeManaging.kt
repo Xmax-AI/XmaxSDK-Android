@@ -163,12 +163,12 @@ public interface XmaxRealtimeManaging {
     /**
      * Configures beauty for the generated result shared by SDK views and media frame listeners.
      *
-     * Beauty is off by default and can be enabled on Android 11 and later. Strengths can be set
+     * Beauty is off by default. Strengths can be set
      * before generation, persist across reconnection, and are cleared by [close]. A null or all-zero
      * configuration restores the original result.
      *
      * @param option The beauty strengths for the generated result.
-     * @throws XmaxError If beauty is enabled on a device running an older Android version.
+     * @throws XmaxError If the manager cannot enable the effect.
      */
     public suspend fun setRealtimeBeauty(
         option: RealtimeBeautyOption? = null,

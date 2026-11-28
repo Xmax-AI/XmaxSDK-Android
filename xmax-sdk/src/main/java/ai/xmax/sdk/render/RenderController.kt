@@ -164,13 +164,6 @@ internal class RenderController(
                 (enabledOption == null || generation == null || beautySession != null)
             ) return@withLock
 
-            if (enabledOption != null && !XmaxBeautyFactory.isSupported()) {
-                throw XmaxError(
-                    XmaxErrorCode.OPERATION_NOT_ALLOWED,
-                    "Generated video beauty requires Android 11 or later",
-                )
-            }
-
             val next = enabledOption?.takeIf { generation != null }?.let(::createBeautySession)
 
             beautyOption = enabledOption

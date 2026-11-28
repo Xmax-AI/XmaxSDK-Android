@@ -2,3 +2,7 @@
 -keep class ai.xmax.sdk.media.video.NativeYuv420Converter {
     native <methods>;
 }
+
+-keep class ai.xmax.sdk.render.video.beauty.RealtimeBeautyFileMapping {
+    native <methods>;
+}

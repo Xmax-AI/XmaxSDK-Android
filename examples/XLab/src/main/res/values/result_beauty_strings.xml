@@ -8,6 +8,5 @@
     <string name="realtime_result_beauty_redness">Redness</string>
     <string name="realtime_result_beauty_reset">Reset</string>
     <string name="realtime_result_beauty_done">Done</string>
-    <string name="realtime_result_beauty_requires_android">Requires Android 11 or later.</string>
     <string name="realtime_result_beauty_failed">Unable to change result beauty</string>
 </resources>

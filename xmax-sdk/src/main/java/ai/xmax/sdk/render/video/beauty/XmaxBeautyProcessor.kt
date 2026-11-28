@@ -24,9 +24,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.os.SharedMemory
-import androidx.annotation.RequiresApi
-import java.nio.ByteBuffer
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 
@@ -35,11 +33,12 @@ import kotlinx.coroutines.CompletableDeferred
  *
  * @property context The application context used for the service binding.
  * @property option The strengths applied by the service.
+ * @property allocateBuffer Creates the shared input and output regions in the app's cache directory.
  */
-@RequiresApi(30)
 internal class XmaxBeautyProcessor(
     private val context: Context,
     private val option: RealtimeBeautyOption,
+    private val allocateBuffer: (File) -> RealtimeBeautyFrameBuffer = { RealtimeBeautyFrameBuffer.create(it) },
 ) : RealtimeBeautyProcessor, ServiceConnection {
 
     /**
@@ -78,14 +77,9 @@ internal class XmaxBeautyProcessor(
     private var endpoint: Messenger? = null
 
     /**
-     * The shared-memory handle owned by this processor.
+     * The local mapping and descriptor for the shared input and output regions.
      */
-    private var memory: SharedMemory? = null
-
-    /**
-     * The local mapping of the shared input and output regions.
-     */
-    private var buffer: ByteBuffer? = null
+    private var frameBuffer: RealtimeBeautyFrameBuffer? = null
 
     /**
      * The completion awaited by the current frame submission.
@@ -131,7 +125,7 @@ internal class XmaxBeautyProcessor(
         synchronized(lock) {
             check(!closed)
             check(pending == null) { "Clear Vision is still processing an earlier frame" }
-            val destination = checkNotNull(buffer)
+            val destination = checkNotNull(frameBuffer).buffer
             destination.clear()
             destination.put(y).put(u).put(v)
             pending = finished
@@ -157,7 +151,7 @@ internal class XmaxBeautyProcessor(
             finished.await()
 
             return synchronized(lock) {
-                val result = checkNotNull(buffer).duplicate().apply { position(ResultBeautyProtocol.FRAME_CAPACITY) }
+                val result = checkNotNull(frameBuffer).buffer.duplicate().apply { position(ResultBeautyProtocol.FRAME_CAPACITY) }
                 RealtimeBeautyPixels(
                     ByteArray(ySize).also { result.get(it) },
                     ByteArray(uSize).also { result.get(it) },
@@ -207,22 +201,15 @@ internal class XmaxBeautyProcessor(
             if (closed) return
             try {
                 endpoint = Messenger(service)
-                val shared = SharedMemory.create(
-                    "xmax-beauty-frames",
-                    ResultBeautyProtocol.FRAME_CAPACITY * 2,
-                )
-                memory = shared
-                buffer = shared.mapReadWrite()
+                val shared = allocateBuffer(context.cacheDir)
+                frameBuffer = shared
                 send(
                     Message.obtain(
                         null,
                         ResultBeautyProtocol.OPEN,
                     ).apply {
                         data = Bundle().apply {
-                            putParcelable(
-                                "memory",
-                                shared,
-                            )
+                            shared.writeTo(this)
                             putFloat(
                                 "smoothness",
                                 option.smoothness,
@@ -339,10 +326,9 @@ internal class XmaxBeautyProcessor(
             pending?.completeExceptionally(error)
             pending = null
             endpoint = null
-            buffer?.let(SharedMemory::unmap)
-            buffer = null
-            memory?.close()
-            memory = null
+            val mapping = frameBuffer
+            frameBuffer = null
+            runCatching { mapping?.close() }
             bound.also { bound = false }
         }
         if (wasBound) main.post { context.unbindService(this) }

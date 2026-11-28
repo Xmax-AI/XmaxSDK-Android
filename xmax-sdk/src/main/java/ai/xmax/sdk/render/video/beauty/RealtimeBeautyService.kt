@@ -19,9 +19,6 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.RemoteException
-import android.os.SharedMemory
-import androidx.annotation.RequiresApi
-import androidx.core.os.BundleCompat
 import io.agora.base.JavaI420Buffer
 import io.agora.base.VideoFrame
 import io.agora.rtc2.Constants
@@ -73,7 +70,6 @@ internal object ResultBeautyProtocol {
 /**
  * Applies realtime beauty to generated frames in a separate Android process.
  */
-@RequiresApi(30)
 internal class RealtimeBeautyService : Service() {
 
     /**
@@ -97,14 +93,9 @@ internal class RealtimeBeautyService : Service() {
     private var client: Messenger? = null
 
     /**
-     * The shared-memory handle for the active client.
+     * The mapped input and output regions and their descriptor.
      */
-    private var memory: SharedMemory? = null
-
-    /**
-     * The mapped input and output regions.
-     */
-    private var buffer: ByteBuffer? = null
+    private var frameBuffer: RealtimeBeautyFrameBuffer? = null
 
     /**
      * The local engine that applies beauty to submitted frames.
@@ -194,15 +185,7 @@ internal class RealtimeBeautyService : Service() {
     ) {
         closeProcessor()
         client = sender
-        val shared = checkNotNull(
-            BundleCompat.getParcelable(
-                data,
-                "memory",
-                SharedMemory::class.java,
-            ),
-        )
-        memory = shared
-        buffer = shared.mapReadWrite()
+        frameBuffer = RealtimeBeautyFrameBuffer.open(data)
 
         val rtc = RtcEngine.create(RtcEngineConfig().apply {
             mContext = applicationContext
@@ -381,7 +364,7 @@ internal class RealtimeBeautyService : Service() {
     ) {
         check(pending == null) { "Clear Vision is still processing the previous frame" }
         val rtc = checkNotNull(engine)
-        val memoryView = checkNotNull(buffer)
+        val memoryView = checkNotNull(frameBuffer).buffer
         val width = message.arg1
         val height = message.arg2
         val rotation = message.data.getInt("rotation")
@@ -559,10 +542,9 @@ internal class RealtimeBeautyService : Service() {
                 RtcEngine.destroy()
             }
         } finally {
-            buffer?.let(SharedMemory::unmap)
-            buffer = null
-            memory?.close()
-            memory = null
+            val mapping = frameBuffer
+            frameBuffer = null
+            runCatching { mapping?.close() }
         }
     }
 

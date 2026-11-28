@@ -12,7 +12,6 @@ package com.xmax.xlab.modules.xlrealtime
 
 import ai.xmax.sdk.RealtimeBeautyOption
 import ai.xmax.sdk.XmaxRealtimeManaging
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -63,12 +62,11 @@ internal fun ResultBeautyPanel(
     onDismiss: () -> Unit,
     modifier: Modifier,
 ) {
-    val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     var options by remember(manager) { mutableStateOf(DEFAULT_BEAUTY_OPTIONS) }
     var errorDetail by remember(manager) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(manager, mediaReady, options) {
-        if (!mediaReady || !supported) return@LaunchedEffect
+        if (!mediaReady) return@LaunchedEffect
         val requestedOptions = options
         try {
             manager.setRealtimeBeautyErrorListener { error ->
@@ -104,16 +102,14 @@ internal fun ResultBeautyPanel(
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (supported) {
-                        TextButton(
-                            enabled = draft != DEFAULT_BEAUTY_OPTIONS,
-                            onClick = {
-                                draft = DEFAULT_BEAUTY_OPTIONS
-                                applyOptions()
-                            },
-                        ) {
-                            Text(xLabText(R.string.realtime_result_beauty_reset))
-                        }
+                    TextButton(
+                        enabled = draft != DEFAULT_BEAUTY_OPTIONS,
+                        onClick = {
+                            draft = DEFAULT_BEAUTY_OPTIONS
+                            applyOptions()
+                        },
+                    ) {
+                        Text(xLabText(R.string.realtime_result_beauty_reset))
                     }
                     TextButton(onClick = {
                         applyOptions()
@@ -122,45 +118,37 @@ internal fun ResultBeautyPanel(
                         Text(xLabText(R.string.realtime_result_beauty_done))
                     }
                 }
-                if (supported) {
-                    FlowRow(
-                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                        maxItemsInEachRow = if (horizontal) 2 else 1,
-                    ) {
-                        RealtimeSliderRow(
-                            label = xLabText(R.string.realtime_result_beauty_smoothness),
-                            value = draft.smoothness,
-                            onValueChange = { draft = draft.copy(smoothness = it) },
-                            onValueChangeFinished = applyOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RealtimeSliderRow(
-                            label = xLabText(R.string.realtime_result_beauty_lightening),
-                            value = draft.lightening,
-                            onValueChange = { draft = draft.copy(lightening = it) },
-                            onValueChangeFinished = applyOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RealtimeSliderRow(
-                            label = xLabText(R.string.realtime_result_beauty_sharpness),
-                            value = draft.sharpness,
-                            onValueChange = { draft = draft.copy(sharpness = it) },
-                            onValueChangeFinished = applyOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                        RealtimeSliderRow(
-                            label = xLabText(R.string.realtime_result_beauty_redness),
-                            value = draft.redness,
-                            onValueChange = { draft = draft.copy(redness = it) },
-                            onValueChangeFinished = applyOptions,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                } else {
-                    Text(
-                        text = xLabText(R.string.realtime_result_beauty_requires_android),
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                        style = MaterialTheme.typography.bodySmall,
+                FlowRow(
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                    maxItemsInEachRow = if (horizontal) 2 else 1,
+                ) {
+                    RealtimeSliderRow(
+                        label = xLabText(R.string.realtime_result_beauty_smoothness),
+                        value = draft.smoothness,
+                        onValueChange = { draft = draft.copy(smoothness = it) },
+                        onValueChangeFinished = applyOptions,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RealtimeSliderRow(
+                        label = xLabText(R.string.realtime_result_beauty_lightening),
+                        value = draft.lightening,
+                        onValueChange = { draft = draft.copy(lightening = it) },
+                        onValueChangeFinished = applyOptions,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RealtimeSliderRow(
+                        label = xLabText(R.string.realtime_result_beauty_sharpness),
+                        value = draft.sharpness,
+                        onValueChange = { draft = draft.copy(sharpness = it) },
+                        onValueChangeFinished = applyOptions,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RealtimeSliderRow(
+                        label = xLabText(R.string.realtime_result_beauty_redness),
+                        value = draft.redness,
+                        onValueChange = { draft = draft.copy(redness = it) },
+                        onValueChangeFinished = applyOptions,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }

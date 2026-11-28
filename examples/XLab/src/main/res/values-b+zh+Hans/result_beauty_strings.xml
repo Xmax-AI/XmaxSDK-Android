@@ -8,6 +8,5 @@
     <string name="realtime_result_beauty_redness">红润</string>
     <string name="realtime_result_beauty_reset">重置</string>
     <string name="realtime_result_beauty_done">完成</string>
-    <string name="realtime_result_beauty_requires_android">需要 Android 11 或以上版本。</string>
     <string name="realtime_result_beauty_failed">无法切换结果美颜</string>
 </resources>
