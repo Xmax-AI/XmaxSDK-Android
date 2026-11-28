@@ -212,72 +212,6 @@ dependencies {
 }
 ```
 
-### Optional RTC providers
-
-The core SDK includes Agora. Add the XmaxSDK module for any other provider your app uses.
-Use the same version for the core SDK and the provider module. Upgrading apps can replace
-their direct dependency on the vendor SDK with the corresponding XmaxSDK module.
-
-When an explicitly selected provider's module is missing, `createRealtimeManager()` throws
-`XmaxError` with code `RTC_UNAVAILABLE` before a session is requested.
-Use `RtcProvider.AGORA` to request Agora, or omit `provider` to let the service select it.
-A session must confirm an explicitly selected provider before joining.
-
-#### Volcengine RTC
-
-Add the following repositories in `settings.gradle.kts` for sessions routed to Volcengine RTC.
-
-```kotlin
-dependencyResolutionManagement {
-    repositories {
-        maven("https://artifact.bytedance.com/repository/Volcengine/") {
-            content { includeModule("com.volcengine", "VolcEngineRTC") }
-        }
-        maven("https://developer.huawei.com/repo/") {
-            content { includeModule("com.huawei.multimedia", "audiokit") }
-        }
-    }
-}
-```
-
-Set `android.enableJetifier=true` in `gradle.properties` and add the VeRTC adapter to the app module.
-
-```kotlin
-dependencies {
-    implementation("ai.xmax:xmax-vertc:<sdk-version>")
-}
-```
-
-Select a provider when creating the realtime manager.
-
-```kotlin
-val realtime = client.createRealtimeManager(
-    configuration = RealtimeConfiguration(
-        model = RealtimeModel.X2_1,
-        provider = RtcProvider.VERTC,
-    ),
-)
-```
-
-Enable RTS Advanced on the Volcengine application that serves the session for generation messages
-larger than 1 KiB. See the
-[Volcengine Android API reference](https://docs.volcengine.com/docs/real-time-communication/rtc-android-api-details?lang=en).
-
-#### Tencent RTC
-
-Add the TRTC adapter from Maven Central to the app module for sessions routed to TRTC.
-
-```kotlin
-dependencies {
-    implementation("ai.xmax:xmax-trtc:<sdk-version>")
-}
-```
-
-Pass `provider = RtcProvider.TRTC` in `RealtimeConfiguration` when the session service accepts
-explicit TRTC selection. For server selection, omit `provider`. The session must supply its TRTC
-login user, UserSig, and authorization key for a string room ID. Camera and microphone capture
-remain managed by XmaxSDK. TRTC uses its supported resolution presets for uplink encoding.
-
 <br>
 
 ## Quick Start
@@ -325,45 +259,6 @@ videoView.remoteTrack = remoteStream.videoTrack
 realtime.close()
 ```
 
-Omit `camera` to prefer the front camera. Use `captureFormat = RealtimeCameraCaptureFormat(3840, 2160)` to prefer 4K input while keeping the output dimensions set by `videoFormat`. Use `mirror` to override automatic mirroring and `warmupMs` to set a warmup period that overlaps session setup and room entry.
-
-### Realtime model IDs
-
-Pass a string as the `model` argument when your app gets a model ID from its own configuration or service.
-
-```kotlin
-val realtime = client.createRealtimeManager(
-    configuration = RealtimeConfiguration(model = "your-model-id"),
-)
-```
-
-The SDK sends the ID as provided. Known IDs use their built-in media settings, and other IDs use
-X2.1 media settings locally. The realtime service determines whether it can open a session for the ID.
-
-### Realtime beauty
-
-Realtime beauty is included in `ai.xmax:xmax-sdk` and is off by default. It processes
-decoded result frames for Agora, VeRTC, and TRTC sessions.
-SDK previews, remote video frame callbacks, and recordings from those callbacks share the processed result.
-
-```kotlin
-import ai.xmax.sdk.RealtimeBeautyOption
-
-realtime.setRealtimeBeautyErrorListener { error -> handleBeautyError(error) }
-realtime.setRealtimeBeauty(
-    RealtimeBeautyOption(
-        smoothness = 0.6f,
-        lightening = 0.3f,
-    ),
-)
-
-// Restore original result frames.
-realtime.setRealtimeBeauty(null)
-```
-
-Settings can be applied before a result is available. Processing failures restore the original video
-and report through the beauty error listener.
-
 <br>
 
 ## Example Project
@@ -373,9 +268,6 @@ is available in
 [`examples/XLab`](https://github.com/Xmax-AI/XmaxSDK-Android/tree/main/examples/XLab).
 It demonstrates real-time generation using live camera feeds, static images, and
 local video files.
-
-XLab includes Agora, VeRTC, and TRTC by default. To test missing optional RTC adapters, build with
-`./gradlew :examples:XLab:assembleDebug -PxlabFullRtc=false`.
 
 <p align="center"><img src="./materials/images/xlab/home.jpg" alt="X-Lab home" width="20%" /><img src="./materials/images/xlab/features.jpg" alt="X-Lab SDK features" width="20%" /><img src="./materials/images/xlab/storage.jpg" alt="X-Lab storage service" width="20%" /><img src="./materials/images/xlab/realtime-generation.jpg" alt="X-Lab realtime generation" width="20%" /><img src="./materials/images/xlab/trajectory-generation.jpg" alt="X-Lab trajectory generation" width="20%" /></p>
 
