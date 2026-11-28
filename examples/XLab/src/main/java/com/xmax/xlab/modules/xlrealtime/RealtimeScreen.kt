@@ -58,12 +58,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -252,12 +254,26 @@ public fun RealtimeScreen(
         )
     }
     val realtimeManager = remember(client, model, provider) {
-        client.createRealtimeManager(
-            configuration = RealtimeConfiguration(
-                model = model,
-                provider = provider,
-            ),
+        runCatching {
+            client.createRealtimeManager(
+                configuration = RealtimeConfiguration(
+                    model = model,
+                    provider = provider,
+                ),
+            )
+        }
+    }.getOrElse { error ->
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text((error as? XmaxError)?.code?.name ?: mediaStartErrorMessage) },
+            text = { Text(xLabErrorText(error.message, mediaStartErrorMessage, localizedContext)) },
+            confirmButton = {
+                TextButton(onClick = onBack) {
+                    Text(localizedContext.getString(android.R.string.ok))
+                }
+            },
         )
+        return
     }
     fun wasReportedByState(error: Throwable): Boolean =
         error is XmaxError &&

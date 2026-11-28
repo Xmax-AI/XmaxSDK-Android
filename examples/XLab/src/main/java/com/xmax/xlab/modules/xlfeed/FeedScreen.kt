@@ -75,7 +75,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RtcProvider
-import com.xmax.xlab.xLabRtcProviders
 import ai.xmax.sdk.XmaxSdk
 import ai.xmax.sdk.XmaxClient
 import ai.xmax.sdk.XmaxConfiguration
@@ -778,7 +777,7 @@ private fun RtcProviderMenu(
             onDismissRequest = { expanded = false },
             containerColor = Color(0xFF1C1C1E),
         ) {
-            (listOf(null) + xLabRtcProviders).forEach { provider ->
+            (listOf(null) + RtcProvider.entries).forEach { provider ->
                 DropdownMenuItem(
                     text = { Text(label(provider), color = Color.White) },
                     onClick = {

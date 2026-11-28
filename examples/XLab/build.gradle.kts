@@ -15,7 +15,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val fullRtc = providers.gradleProperty("xlabFullRtc").orNull.toBoolean()
+val fullRtc = providers.gradleProperty("xlabFullRtc").orNull?.toBoolean() ?: true
 
 android {
     namespace = "com.xmax.xlab"
@@ -30,7 +30,6 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("int", "MIN_SDK", minSdk.toString())
-        buildConfigField("boolean", "FULL_RTC", fullRtc.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

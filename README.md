@@ -364,8 +364,8 @@ is available in
 It demonstrates real-time generation using live camera feeds, static images, and
 local video files.
 
-XLab includes Agora by default. Build with `./gradlew :examples:XLab:assembleDebug -PxlabFullRtc=true`
-to include VeRTC and TRTC for testing.
+XLab includes Agora, VeRTC, and TRTC by default. To test missing optional RTC adapters, build with
+`./gradlew :examples:XLab:assembleDebug -PxlabFullRtc=false`.
 
 <p align="center"><img src="./materials/images/xlab/home.jpg" alt="X-Lab home" width="20%" /><img src="./materials/images/xlab/features.jpg" alt="X-Lab SDK features" width="20%" /><img src="./materials/images/xlab/storage.jpg" alt="X-Lab storage service" width="20%" /><img src="./materials/images/xlab/realtime-generation.jpg" alt="X-Lab realtime generation" width="20%" /><img src="./materials/images/xlab/trajectory-generation.jpg" alt="X-Lab trajectory generation" width="20%" /></p>
 
