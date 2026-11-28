@@ -33,7 +33,7 @@ public interface XmaxRealtimeManaging {
     /**
      * The realtime configuration supplied at creation.
      */
-    public val options: RealtimeConfiguration
+    public val configuration: RealtimeConfiguration
 
     /**
      * The current connection and generation state; [RealtimeState.reason] reports asynchronous failures.
@@ -292,7 +292,7 @@ public interface XmaxRealtimeManaging {
     private fun resolveCameraPreset(
         preset: RealtimeCameraPreset,
     ): RealtimeVideoFormat {
-        val model = options.model
+        val model = configuration.model
         val formats = model.supportedVideoFormats
         if (formats.isEmpty()) return RealtimeVideoFormat(
             preset.size.width,
@@ -329,7 +329,7 @@ public interface XmaxRealtimeManaging {
      * @throws XmaxError If the options, permissions, selected device, or camera startup prevent creation.
      */
     public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat = options.model.defaultCameraVideoFormat,
+        videoFormat: RealtimeVideoFormat = configuration.model.defaultCameraVideoFormat,
         camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
@@ -349,7 +349,7 @@ public interface XmaxRealtimeManaging {
      */
     @Deprecated("Use the overload with camera capture options", level = DeprecationLevel.HIDDEN)
     public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat = options.model.defaultCameraVideoFormat,
+        videoFormat: RealtimeVideoFormat = configuration.model.defaultCameraVideoFormat,
         camera: RealtimeCamera,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,

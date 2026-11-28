@@ -253,7 +253,7 @@ Select a provider when creating the realtime manager.
 
 ```kotlin
 val realtime = client.createRealtimeManager(
-    RealtimeConfiguration(
+    configuration = RealtimeConfiguration(
         model = RealtimeModel.X2_1,
         provider = RtcProvider.VERTC,
     ),
@@ -298,7 +298,7 @@ val client = XmaxClient(applicationContext, XmaxConfiguration(
 
 // Initialize the realtime manager
 val realtime = client.createRealtimeManager(
-    RealtimeConfiguration(model = RealtimeModel.X2_1)
+    configuration = RealtimeConfiguration(model = RealtimeModel.X2_1),
 )
 
 // Create the video view

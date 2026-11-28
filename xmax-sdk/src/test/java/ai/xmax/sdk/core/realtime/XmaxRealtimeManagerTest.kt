@@ -123,7 +123,7 @@ class XmaxRealtimeManagerTest {
         assertEquals(expected, f.manager.currentCameraVideoFormat)
         assertEquals(RealtimeCameraPreset.RESOLUTION_1080X1920, f.manager.currentCameraPreset)
         assertEquals(CameraPosition.FRONT, local.videoTrack?.cameraDevice?.position)
-        val supportedFormats = f.manager.options.model.supportedVideoFormats
+        val supportedFormats = f.manager.configuration.model.supportedVideoFormats
         val presets = RealtimeCameraPreset.entries.filter { preset ->
             supportedFormats.any { it.width == preset.size.width && it.height == preset.size.height }
         }
@@ -160,7 +160,7 @@ class XmaxRealtimeManagerTest {
                 val f = Fixture(
                     StandardTestDispatcher(testScheduler),
                     mediaService = MediaService(model),
-                    options = RealtimeConfiguration(model = model),
+                    configuration = RealtimeConfiguration(model = model),
                 )
                 val stream = f.manager.createLocalCameraStream(
                     videoFormat = preset,
@@ -381,8 +381,10 @@ class XmaxRealtimeManagerTest {
         )
         for (adaptive in listOf(false, true)) {
             for ((input, dimensions, contain) in cases) {
-                val f = Fixture(StandardTestDispatcher(testScheduler),
-                    options = RealtimeConfiguration(isAdaptiveQualityEnabled = adaptive))
+                val f = Fixture(
+                    StandardTestDispatcher(testScheduler),
+                    configuration = RealtimeConfiguration(isAdaptiveQualityEnabled = adaptive),
+                )
                 f.media.imageFormat = input
                 val local = f.manager.createLocalImageStream(byteArrayOf(1))
                 f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/driver.mp4")
@@ -552,9 +554,9 @@ class XmaxRealtimeManagerTest {
                 StandardTestDispatcher(testScheduler),
                 qualityHistory = history,
                 qualityNow = { testScheduler.currentTime },
-                options = RealtimeConfiguration(isAdaptiveQualityEnabled = false),
+                configuration = RealtimeConfiguration(isAdaptiveQualityEnabled = false),
             )
-            val input = f.manager.options.model.defaultCameraVideoFormat
+            val input = f.manager.configuration.model.defaultCameraVideoFormat
             val local = f.manager.createLocalCameraStream(input, frontCamera)
             if (network) f.media.networkVideoReference = RealtimeReferenceVideo("https://example.test/video.mp4")
             f.manager.setNetworkQualityListener { }
@@ -1921,7 +1923,7 @@ class XmaxRealtimeManagerTest {
         qualityNow: () -> Long = { System.nanoTime() / 1_000_000 },
         qualityHistory: QualityHistory = QualityHistory(),
         mediaService: MediaServicing = MediaService(),
-        options: RealtimeConfiguration = RealtimeConfiguration(),
+        configuration: RealtimeConfiguration = RealtimeConfiguration(),
     ) {
         val media = MediaStub()
         val stream = StreamStub(qualityHistory, qualityNow)
@@ -1933,7 +1935,12 @@ class XmaxRealtimeManagerTest {
         val errors = mutableListOf<XmaxError>()
         val components = managerComponents(media, stream, render, session, dispatcher,
             timing = timing, callbacks = RealtimeCallbacks(dispatcher, frames), mediaService = mediaService)
-        val manager = XmaxRealtimeManager(options, components, dispatcher, qualityNow = qualityNow)
+        val manager = XmaxRealtimeManager(
+            configuration,
+            components,
+            dispatcher,
+            qualityNow = qualityNow,
+        )
         init { stream.onStop = { render.setRemoteStream(null) } }
         suspend fun listen() {
             manager.setStateListener { state ->

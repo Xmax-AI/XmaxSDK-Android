@@ -56,8 +56,10 @@ class CameraCaptureTest {
         val context = instrumentation.targetContext
         assumeTrue(context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT))
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        val configuration = RealtimeConfiguration(model = RealtimeModel.X2_1_FLASH)
         val realtime = XmaxClient(context, XmaxConfiguration("local-preview-test"))
-            .createRealtimeManager(RealtimeConfiguration(model = RealtimeModel.X2_1_FLASH))
+            .createRealtimeManager(configuration = configuration)
+        assertSame(configuration, realtime.configuration)
         val scenario = ActivityScenario.launch<RealtimeVideoTestActivity>(
             Intent(context, RealtimeVideoTestActivity::class.java),
         )

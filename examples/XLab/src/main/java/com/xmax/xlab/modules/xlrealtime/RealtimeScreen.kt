@@ -252,7 +252,12 @@ public fun RealtimeScreen(
         )
     }
     val realtimeManager = remember(client, model, provider) {
-        client.createRealtimeManager(RealtimeConfiguration(model = model, provider = provider))
+        client.createRealtimeManager(
+            configuration = RealtimeConfiguration(
+                model = model,
+                provider = provider,
+            ),
+        )
     }
     fun wasReportedByState(error: Throwable): Boolean =
         error is XmaxError &&
@@ -1250,7 +1255,7 @@ public fun RealtimeScreen(
                             onDismissRequest = { isCameraFormatMenuVisible = false },
                             containerColor = Color(0xFF1C1C1E),
                         ) {
-                            val model = realtimeManager.options.model
+                            val model = realtimeManager.configuration.model
                             model.supportedVideoFormats.ifEmpty { listOf(model.defaultCameraVideoFormat) }.forEach { format ->
                                 val selected = cameraVideoFormat?.let {
                                     it.width == format.width && it.height == format.height

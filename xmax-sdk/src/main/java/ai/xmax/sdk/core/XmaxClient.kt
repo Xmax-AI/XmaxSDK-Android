@@ -135,26 +135,26 @@ public class XmaxClient internal constructor(
      * Requires an Android context supplied when creating the client. Each manager owns its media
      * and connection lifecycle. X2.1 Fix uses the development endpoint. Other models use the client environment.
      *
-     * @param options The model and realtime configuration.
+     * @param configuration The model and realtime settings.
      * @return A realtime manager with independent media and connection ownership.
      * @throws XmaxError If an Android context or the adapter for an explicitly selected RTC provider is missing.
      */
     public fun createRealtimeManager(
-        options: RealtimeConfiguration,
+        configuration: RealtimeConfiguration,
     ): XmaxRealtimeManaging {
         val context = applicationContext ?: throw XmaxError(
             code = XmaxErrorCode.INVALID_CONFIGURATION,
             message = "Android Context is required to create a realtime manager",
         )
-        options.provider?.let(RtcPlatformLoader::requireInstalled)
+        configuration.provider?.let(RtcPlatformLoader::requireInstalled)
 
         val realtimeApiService = ApiService(
-            apiKey = configuration.apiKey,
-            baseUrl = configuration.environment.realtimeApiBaseUrl(options.model),
+            apiKey = this.configuration.apiKey,
+            baseUrl = this.configuration.environment.realtimeApiBaseUrl(configuration.model),
         )
 
         return XmaxRealtimeManager(
-            options,
+            configuration,
             context,
             realtimeApiService,
         )

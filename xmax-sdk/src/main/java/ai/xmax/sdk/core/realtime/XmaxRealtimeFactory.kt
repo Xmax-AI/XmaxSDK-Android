@@ -163,14 +163,14 @@ internal object XmaxRealtimeFactory {
      * controller; remote tracks pass through the render controller. Lifecycle management
      * coordinates failures and cleanup.
      *
-     * @param options The model and realtime configuration.
+     * @param configuration The model and realtime settings.
      * @param context The Android context used for system services and media resources.
      * @param apiService The client for server API requests.
      * @param dispatcher The dispatcher for lifecycle work and asynchronous failures.
      * @return Shared components whose RTC engine initializes when a session is opened.
      */
     fun make(
-        options: RealtimeConfiguration,
+        configuration: RealtimeConfiguration,
         context: Context,
         apiService: ApiServicing,
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -190,7 +190,7 @@ internal object XmaxRealtimeFactory {
             )
         }
         val rtcManager = RtcManager(context)
-        val mediaService = MediaService(options.model)
+        val mediaService = MediaService(configuration.model)
         val eventRelayService = RealtimeEventRelayService(apiService)
         lateinit var connectionManager: XmaxRealtimeConnectionManager
         val renderController = RenderController(
@@ -203,7 +203,7 @@ internal object XmaxRealtimeFactory {
             rtcManager = rtcManager,
             roomController = RoomController(
                 rtcManager = rtcManager,
-                redundantSignalingEnabled = options.model.redundantSignalingEnabled,
+                redundantSignalingEnabled = configuration.model.redundantSignalingEnabled,
                 relayMessage = { message ->
                     val session = connectionManager.currentSession
                     if (session?.modelId == null) {
@@ -223,7 +223,7 @@ internal object XmaxRealtimeFactory {
                 rtcManager,
                 history = QualityHistory.create(
                     context,
-                    options.model.id,
+                    configuration.model.id,
                 ),
             ),
             errorListener = onError,
@@ -283,7 +283,7 @@ internal object XmaxRealtimeFactory {
         connectionManager = XmaxRealtimeConnectionManager(
             sessionService = RealtimeSessionService(
                 apiService = apiService,
-                requestedProvider = options.provider,
+                requestedProvider = configuration.provider,
             ),
             interactionController = mediaController,
             renderController = renderController,

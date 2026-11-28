@@ -36,13 +36,13 @@ import kotlinx.coroutines.NonCancellable
 /**
  * Implements the public realtime API and sequences media, connection, and generation workflows.
  *
- * @property options The realtime configuration supplied at creation.
+ * @property configuration The realtime configuration supplied at creation.
  * @param components The assembled managers, controllers, services, and timing recorder.
  * @param dispatcher The dispatcher for automatic quality adjustments; defaults to `Dispatchers.Default`.
  * @property qualityNow The monotonic clock returning milliseconds for quality adjustment intervals.
  */
 internal class XmaxRealtimeManager(
-    override val options: RealtimeConfiguration,
+    override val configuration: RealtimeConfiguration,
     components: XmaxRealtimeComponents,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val qualityNow: () -> Long = { System.nanoTime() / 1_000_000 },
@@ -98,19 +98,19 @@ internal class XmaxRealtimeManager(
     /**
      * Creates a realtime manager using the default SDK components.
      *
-     * @param options The realtime configuration supplied at creation.
+     * @param configuration The realtime configuration supplied at creation.
      * @param context The Android context used for system services and media resources.
      * @param apiService The client for server API requests.
      */
     constructor(
-        options: RealtimeConfiguration,
+        configuration: RealtimeConfiguration,
         context: Context,
         apiService: ApiServicing,
     ) :
         this(
-            options,
+            configuration,
             XmaxRealtimeFactory.make(
-                options,
+                configuration,
                 context,
                 apiService,
             ),
@@ -180,8 +180,8 @@ internal class XmaxRealtimeManager(
 
         if (downlink && currentState.taskId == null) return null
 
-        val configuration = streamController.qualityConfiguration ?: return null
-        val level = if (downlink) configuration.downlinkLevel else configuration.uplinkLevel
+        val qualityConfiguration = streamController.qualityConfiguration ?: return null
+        val level = if (downlink) qualityConfiguration.downlinkLevel else qualityConfiguration.uplinkLevel
         return level?.let { value -> RealtimeQualityLevel.entries.first { it.rawValue == value } }
     }
 
@@ -231,9 +231,9 @@ internal class XmaxRealtimeManager(
                 throw invalid("Quality levels can only be changed while generating")
             }
 
-            val configuration = streamController.qualityConfiguration
+            val qualityConfiguration = streamController.qualityConfiguration
                 ?: throw invalid("No quality configuration is available")
-            if (!downlink && configuration.uplinkLevel == null) {
+            if (!downlink && qualityConfiguration.uplinkLevel == null) {
                 throw invalid("No uplink quality configuration is available")
             }
 
@@ -903,7 +903,7 @@ internal class XmaxRealtimeManager(
             if (resetGeneration) generationManager.reset()
             val publishLocalMedia = mediaController.networkVideoReference == null
             val remote = connectionManager.connect(
-                options.model,
+                configuration.model,
                 videoFormat,
                 mediaController.hasAudio,
                 publishLocalMedia = publishLocalMedia,
@@ -913,7 +913,7 @@ internal class XmaxRealtimeManager(
                     streamController.setRtcProvider(connection.room.provider)
                     connectionManager.prepareQuality(
                         videoFormat,
-                        options,
+                        configuration,
                         publishLocalMedia,
                     )
                     mediaController.startMicrophoneCapture()
@@ -1108,7 +1108,7 @@ internal class XmaxRealtimeManager(
         generationManager.validateContext(resolvedContext)
         val target = connectionManager.prepareQuality(
             format,
-            options,
+            configuration,
             publishLocalMedia = mediaController.networkVideoReference == null,
         )
         token.setFailureScope(TerminationScope.CONNECTION)
@@ -1135,7 +1135,7 @@ internal class XmaxRealtimeManager(
                     taskId = taskId,
                 ),
                 onComplete = {
-                    if (options.isAdaptiveQualityEnabled) {
+                    if (configuration.isAdaptiveQualityEnabled) {
                         streamController.setAdaptiveQualityListener { quality ->
                             adaptQuality(
                                 quality,

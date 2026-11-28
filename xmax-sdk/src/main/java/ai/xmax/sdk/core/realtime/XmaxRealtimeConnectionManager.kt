@@ -116,20 +116,20 @@ internal class XmaxRealtimeConnectionManager(
      * Prepares the initial encoder and remote dimensions for a connection.
      *
      * @param baseline The resolved local media format.
-     * @param options The model and adaptive quality settings for this connection.
+     * @param configuration The model and adaptive quality settings for this connection.
      * @param publishLocalMedia Whether to configure a local video uplink.
      * @return The initial downlink output format.
      */
     fun prepareQuality(
         baseline: RealtimeVideoFormat,
-        options: RealtimeConfiguration,
+        configuration: RealtimeConfiguration,
         publishLocalMedia: Boolean = true,
     ): RealtimeVideoFormat {
         val quality = streamController.prepareQuality(
             baseline,
-            options.model.minimumInputPixels,
+            configuration.model.minimumInputPixels,
             publishLocalMedia,
-            isAdaptiveQualityEnabled = options.isAdaptiveQualityEnabled,
+            isAdaptiveQualityEnabled = configuration.isAdaptiveQualityEnabled,
         )
 
         quality.uplink?.let {
