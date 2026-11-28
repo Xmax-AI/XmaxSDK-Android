@@ -14,12 +14,14 @@ import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import android.view.View
+import androidx.annotation.RestrictTo
 import kotlinx.coroutines.Deferred
 
 /**
  * An engine interface separate from connection waits, timeouts, and leases.
  */
-internal interface RtcPlatform {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcPlatform {
 
     /**
      * Releases the process-wide native engine after its room is destroyed.
@@ -169,7 +171,8 @@ internal interface RtcPlatform {
 /**
  * The room capabilities abstracted from the RTC vendor.
  */
-internal interface RtcRoom {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcRoom {
 
     /**
      * Replaces the RTC room or engine event listener.

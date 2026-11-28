@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.stream.room
 
+import androidx.annotation.RestrictTo
 import java.util.UUID
 import org.json.JSONObject
 
@@ -18,7 +19,8 @@ import org.json.JSONObject
  *
  * @property chunkEvent The provider's transport event name for a fragment.
  */
-internal class RoomMessageCodec(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class RoomMessageCodec(
     private val chunkEvent: String = "__agora_chunk__",
 ) {
 

@@ -10,12 +10,15 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
+
 /**
  * A pixel format supported by video frames.
  *
  * @property value The string representation used for configuration or display.
  */
-internal enum class VideoPixelFormat(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public enum class VideoPixelFormat(
     val value: String,
 ) {
 

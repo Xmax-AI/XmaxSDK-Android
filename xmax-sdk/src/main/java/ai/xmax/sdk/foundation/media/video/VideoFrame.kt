@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
 import java.util.UUID
 
 /**
@@ -21,7 +22,8 @@ import java.util.UUID
  * @property rotation The rotation applied to the source image; defaults to `VideoRotation.ROTATION_0`.
  * @property bufferReuseId The identifier of reusable pixel storage, or null without one.
  */
-internal class VideoFrame(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class VideoFrame(
     val format: VideoFormat,
     val timestampUs: Long,
     planes: List<VideoFramePlane>,

@@ -10,12 +10,15 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
+
 /**
  * The clockwise rotation applied to a video frame.
  *
  * @property degrees The rotation angle, in degrees.
  */
-internal enum class VideoRotation(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public enum class VideoRotation(
     val degrees: Int,
 ) {
 

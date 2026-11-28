@@ -10,10 +10,13 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import androidx.annotation.RestrictTo
+
 /**
  * A listener for RTC media and signaling events.
  */
-internal interface RtcEventListener {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcEventListener {
 
     /**
      * Reports an unusable RTC room; normal automatic reconnection does not trigger this callback.

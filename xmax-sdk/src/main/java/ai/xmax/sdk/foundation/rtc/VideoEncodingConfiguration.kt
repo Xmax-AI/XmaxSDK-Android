@@ -10,6 +10,8 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import androidx.annotation.RestrictTo
+
 /**
  * The encoding settings for the RTC main video stream.
  *
@@ -21,7 +23,8 @@ package ai.xmax.sdk.foundation.rtc
  * @property encoderPreference The frame-rate or image-quality preference under bandwidth limits; defaults to
  * `EncoderPreference.MAINTAIN_FRAMERATE`.
  */
-internal data class VideoEncodingConfiguration(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public data class VideoEncodingConfiguration(
     val width: Int,
     val height: Int,
     val frameRate: Int,

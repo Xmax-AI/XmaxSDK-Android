@@ -14,9 +14,6 @@ import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.ErrorMessageFormatter
-import ai.xmax.sdk.foundation.rtc.agora.createAgoraRtcEngine
-import ai.xmax.sdk.foundation.rtc.trtc.createTrtcEngine
-import ai.xmax.sdk.foundation.rtc.vertc.createVeRtcEngine
 import android.content.Context
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -75,11 +72,11 @@ internal open class RtcEngineManager internal constructor(
         context: Context,
     ) : this(
         makeEngine = { provider, appId ->
-            when (provider) {
-                RtcProvider.AGORA -> createAgoraRtcEngine(context, appId)
-                RtcProvider.VERTC -> createVeRtcEngine(context, appId)
-                RtcProvider.TRTC -> createTrtcEngine(context)
-            }
+            RtcPlatformFactories.create(
+                provider,
+                context,
+                appId,
+            )
         },
         destroyEngine = RtcPlatform::destroyEngine,
     )

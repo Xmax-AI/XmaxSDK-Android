@@ -11,12 +11,14 @@
 package ai.xmax.sdk.foundation.rtc
 
 import ai.xmax.sdk.RealtimeVideoFrame
+import androidx.annotation.RestrictTo
 
 /**
  * A remote frame subscription with main-thread first-frame notifications; pixels are accessible only within
  * the RTC callback.
  */
-internal fun interface RtcRemoteVideoSink {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public fun interface RtcRemoteVideoSink {
 
     /**
      * Reports the first subscribed frame and its dimensions.
@@ -51,7 +53,8 @@ internal fun interface RtcRemoteVideoSink {
 /**
  * A borrowed native frame; call copy before crossing threads or returning from onFrame.
  */
-internal interface RtcRemoteVideoFrame {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcRemoteVideoFrame {
 
     /**
      * The original frame dimensions, in pixels.

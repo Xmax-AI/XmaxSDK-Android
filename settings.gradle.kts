@@ -34,6 +34,8 @@ dependencyResolutionManagement {
 rootProject.name = "XmaxSDK"
 
 include(":xmax-sdk")
+include(":xmax-trtc")
+include(":xmax-vertc")
 include(":examples:XLab")
 
 // 可选播放器适配组件；SDK 核心不依赖 Media3。

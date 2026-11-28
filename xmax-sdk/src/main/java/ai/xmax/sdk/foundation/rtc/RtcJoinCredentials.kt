@@ -13,11 +13,13 @@ package ai.xmax.sdk.foundation.rtc
 import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import androidx.annotation.RestrictTo
 
 /**
  * Provider-specific credentials passed from the session response to the RTC room.
  */
-internal sealed interface RtcJoinCredentials {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public sealed interface RtcJoinCredentials {
 
     /**
      * The provider issuing these credentials.

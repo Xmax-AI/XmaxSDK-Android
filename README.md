@@ -212,7 +212,18 @@ dependencies {
 }
 ```
 
-### Volcengine RTC
+### Optional RTC providers
+
+The core SDK includes Agora. Add the XmaxSDK module for any other provider your app uses.
+Use the same version for the core SDK and the provider module. Upgrading apps can replace
+their direct dependency on the vendor SDK with the corresponding XmaxSDK module.
+
+When an explicitly selected provider's module is missing, `createRealtimeManager()` throws
+`XmaxError` with code `RTC_UNAVAILABLE` before a session is requested.
+Use `RtcProvider.AGORA` to request Agora, or omit `provider` to let the service select it.
+A session must confirm an explicitly selected provider before joining.
+
+#### Volcengine RTC
 
 When using an XmaxSDK version that supports `RealtimeModel.X2_0`, add the following repositories
 in `settings.gradle.kts` for sessions routed to Volcengine RTC.
@@ -230,11 +241,11 @@ dependencyResolutionManagement {
 }
 ```
 
-Set `android.enableJetifier=true` in `gradle.properties` and add Volcengine RTC to the app module.
+Set `android.enableJetifier=true` in `gradle.properties` and add the VeRTC adapter to the app module.
 
 ```kotlin
 dependencies {
-    implementation("com.volcengine:VolcEngineRTC:3.60.106.400")
+    implementation("ai.xmax:xmax-vertc:<sdk-version>")
 }
 ```
 
@@ -242,25 +253,26 @@ Select a provider when creating the realtime manager.
 
 ```kotlin
 val realtime = client.createRealtimeManager(
-    RealtimeConfiguration(model = RealtimeModel.X2_1, provider = RtcProvider.VERTC)
+    RealtimeConfiguration(
+        model = RealtimeModel.X2_1,
+        provider = RtcProvider.VERTC,
+    ),
 )
 ```
 
-Use `RtcProvider.AGORA` for Agora, or omit `provider` for server selection. A session must
-confirm the selected provider before joining. `RealtimeModel.X2_1_FIX` uses the development
-realtime endpoint.
+`RealtimeModel.X2_1_FIX` uses the development realtime endpoint.
 
 Enable RTS Advanced on the Volcengine application that serves the session for generation messages
 larger than 1 KiB. See the
 [Volcengine Android API reference](https://docs.volcengine.com/docs/real-time-communication/rtc-android-api-details?lang=en).
 
-### Tencent RTC
+#### Tencent RTC
 
-Add Tencent RTC from Maven Central to the app module for sessions routed to TRTC.
+Add the TRTC adapter from Maven Central to the app module for sessions routed to TRTC.
 
 ```kotlin
 dependencies {
-    implementation("com.tencent.liteav:LiteAVSDK_TRTC:13.5.0.20670")
+    implementation("ai.xmax:xmax-trtc:<sdk-version>")
 }
 ```
 
@@ -351,6 +363,9 @@ is available in
 [`examples/XLab`](https://github.com/Xmax-AI/XmaxSDK-Android/tree/main/examples/XLab).
 It demonstrates real-time generation using live camera feeds, static images, and
 local video files.
+
+XLab includes Agora by default. Build with `./gradlew :examples:XLab:assembleDebug -PxlabFullRtc=true`
+to include VeRTC and TRTC for testing.
 
 <p align="center"><img src="./materials/images/xlab/home.jpg" alt="X-Lab home" width="20%" /><img src="./materials/images/xlab/features.jpg" alt="X-Lab SDK features" width="20%" /><img src="./materials/images/xlab/storage.jpg" alt="X-Lab storage service" width="20%" /><img src="./materials/images/xlab/realtime-generation.jpg" alt="X-Lab realtime generation" width="20%" /><img src="./materials/images/xlab/trajectory-generation.jpg" alt="X-Lab trajectory generation" width="20%" /></p>
 

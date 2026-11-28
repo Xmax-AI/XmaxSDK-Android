@@ -10,6 +10,8 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
+
 /**
  * The fixed dimensions and pixel format of a video frame.
  *
@@ -17,7 +19,8 @@ package ai.xmax.sdk
  * @property height The frame height, in pixels.
  * @property pixelFormat The arrangement of video pixels.
  */
-internal data class VideoFormat(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public data class VideoFormat(
     val width: Int,
     val height: Int,
     val pixelFormat: VideoPixelFormat,

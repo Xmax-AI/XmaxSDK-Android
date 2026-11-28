@@ -12,11 +12,13 @@ package ai.xmax.sdk.foundation.rtc
 
 import ai.xmax.sdk.UplinkVideoStatistics
 import ai.xmax.sdk.DownlinkVideoStatistics
+import androidx.annotation.RestrictTo
 
 /**
  * An RTC network quality rating.
  */
-internal enum class RtcQualityLevel {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public enum class RtcQualityLevel {
 
     /**
      * No network quality sample is available.
@@ -57,7 +59,8 @@ internal enum class RtcQualityLevel {
 /**
  * A listener for RTC quality and performance fallback.
  */
-internal interface RtcQualityListener {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcQualityListener {
 
     /**
      * Receives uplink statistics, or null when no valid statistics exist.

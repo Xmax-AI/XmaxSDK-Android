@@ -13,6 +13,7 @@ package ai.xmax.sdk.foundation.rtc
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.stream.room.RoomMessageCodec
+import androidx.annotation.RestrictTo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +36,8 @@ import kotlin.coroutines.coroutineContext
  * @property maxPacketsPerSecond The provider's packet budget per second.
  * @property maxBytesPerSecond The provider's byte budget per second.
  */
-internal class RtcMessageQueue(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class RtcMessageQueue(
     scope: CoroutineScope,
     private val send: suspend (ByteArray) -> Unit,
     private val onFailure: (Throwable) -> Unit,

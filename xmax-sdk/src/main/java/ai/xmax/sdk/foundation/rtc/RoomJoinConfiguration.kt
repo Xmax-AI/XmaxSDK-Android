@@ -11,6 +11,7 @@
 package ai.xmax.sdk.foundation.rtc
 
 import ai.xmax.sdk.RtcProvider
+import androidx.annotation.RestrictTo
 
 /**
  * The identities and credentials for joining an RTC room.
@@ -20,7 +21,8 @@ import ai.xmax.sdk.RtcProvider
  * @property credentials The credentials issued by the room's provider.
  * @property appId The provider's RTC application ID.
  */
-internal data class RoomJoinConfiguration(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public data class RoomJoinConfiguration(
     val roomId: String,
     val userId: String,
     val credentials: RtcJoinCredentials,

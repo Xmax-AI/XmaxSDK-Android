@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
 import java.nio.ByteBuffer
 
 /**
@@ -29,7 +30,7 @@ import java.nio.ByteBuffer
  * @property u The U pixel plane.
  * @property v The V pixel plane.
  */
-public class RealtimeVideoFrame internal constructor(
+public class RealtimeVideoFrame @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP) constructor(
     public val width: Int,
     public val height: Int,
     public val presentationTimeUs: Long,

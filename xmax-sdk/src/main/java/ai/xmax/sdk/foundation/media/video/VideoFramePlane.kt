@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
 import java.nio.ByteBuffer
 
 /**
@@ -23,7 +24,8 @@ import java.nio.ByteBuffer
  * @param byteLength The valid byte count, or null to use the remaining bytes after the offset.
  * @param copyData Whether to isolate pixels from later input mutations by copying them; defaults to true.
  */
-internal class VideoFramePlane(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class VideoFramePlane(
     data: ByteArray,
     val stride: Int,
     val byteOffset: Int = 0,
@@ -85,7 +87,7 @@ internal class VideoFramePlane(
      *
      * @return A buffer covering the valid bytes.
      */
-    internal fun byteBuffer(): ByteBuffer = directBytes.duplicate().apply {
+    public fun byteBuffer(): ByteBuffer = directBytes.duplicate().apply {
         position(0)
         limit(byteLength)
     }
@@ -95,7 +97,7 @@ internal class VideoFramePlane(
      *
      * The plane occupies [byteLength] bytes starting at [byteOffset].
      */
-    internal fun backingBytes(): ByteArray = bytes
+    public fun backingBytes(): ByteArray = bytes
 
     /**
      * Copies the buffer's current valid byte range.

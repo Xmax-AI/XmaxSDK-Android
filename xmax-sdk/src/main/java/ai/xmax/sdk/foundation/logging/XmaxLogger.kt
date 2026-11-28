@@ -11,6 +11,7 @@
 package ai.xmax.sdk
 
 import android.util.Log
+import androidx.annotation.RestrictTo
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -106,7 +107,8 @@ public class XmaxLoggerOption(
  *
  * @property category The business domain of this log category.
  */
-internal class XmaxLogger private constructor(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class XmaxLogger private constructor(
     private val category: String,
 ) {
 

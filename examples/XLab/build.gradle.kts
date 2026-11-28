@@ -15,6 +15,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val fullRtc = providers.gradleProperty("xlabFullRtc").orNull.toBoolean()
+
 android {
     namespace = "com.xmax.xlab"
     compileSdk = 36
@@ -28,6 +30,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("int", "MIN_SDK", minSdk.toString())
+        buildConfigField("boolean", "FULL_RTC", fullRtc.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -71,8 +74,10 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
 
     implementation(project(":xmax-sdk"))
-    implementation("com.volcengine:VolcEngineRTC:${providers.gradleProperty("VERTC_VERSION").get()}")
-    implementation("com.tencent.liteav:LiteAVSDK_TRTC:${providers.gradleProperty("TRTC_VERSION").get()}")
+    if (fullRtc) {
+        implementation(project(":xmax-trtc"))
+        implementation(project(":xmax-vertc"))
+    }
     implementation(project(":xmax-media3"))
     implementation(composeBom)
     androidTestImplementation(composeBom)

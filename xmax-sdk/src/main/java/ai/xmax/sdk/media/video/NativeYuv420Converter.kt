@@ -11,12 +11,14 @@
 package ai.xmax.sdk.media.video
 
 import ai.xmax.sdk.VideoRotation
+import androidx.annotation.RestrictTo
 import java.nio.ByteBuffer
 
 /**
  * Native Android pixel conversion and resizing, with Kotlin fallback when unavailable.
  */
-internal object NativeYuv420Converter {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public object NativeYuv420Converter {
 
     /**
      * Whether the native converter is available.
@@ -86,7 +88,7 @@ internal object NativeYuv420Converter {
      * @param mirrored Whether to mirror the output horizontally after rotation.
      * @return True on conversion success, false if unavailable or failed.
      */
-    fun convert(
+    internal fun convert(
         source: Yuv420VideoFrameConverter.Source,
         outputWidth: Int,
         outputHeight: Int,

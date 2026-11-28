@@ -10,8 +10,6 @@
 
 package ai.xmax.sdk.foundation.rtc.trtc
 
-import ai.xmax.sdk.RtcProvider
-import ai.xmax.sdk.foundation.rtc.RtcEngineManager
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,19 +33,24 @@ class TrtcRemoteVideoSinkTest {
     fun unregistersAndRegistersTheSamePublisherAgain() = runBlocking {
         withContext(Dispatchers.Main) {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val manager = RtcEngineManager.shared(context)
-            val lease = manager.acquire(RtcProvider.TRTC, "1")
+            val engine = RtcFactory().create(
+                context,
+                "1",
+            )
             try {
-                val engine = lease.engine
-                checkNotNull(engine.createRoom("sink-test"))
-                val publisher = "test-publisher"
-                val sink = RtcRemoteVideoSink { _, _ -> }
-                repeat(2) {
-                    assertEquals(0, engine.setRemoteVideoFrameListener(publisher, sink))
-                    assertEquals(0, engine.setRemoteVideoFrameListener(publisher, null))
+                val room = checkNotNull(engine.createRoom("sink-test"))
+                try {
+                    val publisher = "test-publisher"
+                    val sink = RtcRemoteVideoSink { _, _ -> }
+                    repeat(2) {
+                        assertEquals(0, engine.setRemoteVideoFrameListener(publisher, sink))
+                        assertEquals(0, engine.setRemoteVideoFrameListener(publisher, null))
+                    }
+                } finally {
+                    room.destroy()
                 }
             } finally {
-                manager.release(lease)
+                engine.destroyEngine()
             }
         }
     }

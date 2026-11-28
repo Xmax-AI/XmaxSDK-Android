@@ -12,8 +12,6 @@ package ai.xmax.sdk.foundation.rtc.vertc
 
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import ai.xmax.sdk.foundation.rtc.RtcEngineManager
-import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -57,12 +55,13 @@ class VeRtcSmokeTest {
     }
 
     @Test
-    fun createsExternalTracksAndReleasesTheLeaseForAgora() = runBlocking {
+    fun createsExternalTracksAndDestroysTheEngine() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val manager = RtcEngineManager.shared(context)
-        val lease = manager.acquire(RtcProvider.VERTC, "00000000000000000000000000000001")
+        val engine = RtcFactory().create(
+            context,
+            "00000000000000000000000000000001",
+        )
         try {
-            val engine = lease.engine
             assertTrue(engine is VeRtcPlatform)
             requireVeRtcSuccess(engine.useExternalVideoSource(), "setVideoSourceType")
             requireVeRtcSuccess(engine.startExternalAudioSource(), "setAudioSourceType")
@@ -78,10 +77,7 @@ class VeRtcSmokeTest {
                 room.destroy()
             }
         } finally {
-            manager.release(lease)
+            engine.destroyEngine()
         }
-
-        val agora = manager.acquire()
-        manager.release(agora)
     }
 }

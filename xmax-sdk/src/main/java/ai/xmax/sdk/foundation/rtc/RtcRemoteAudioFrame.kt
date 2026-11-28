@@ -10,6 +10,8 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import androidx.annotation.RestrictTo
+
 /**
  * Owned PCM from one remote publisher on the RTC render clock.
  *
@@ -19,7 +21,8 @@ package ai.xmax.sdk.foundation.rtc
  * @property samplesPerChannel The number of samples per channel in this packet.
  * @property renderTimeMs The RTC render timestamp, in milliseconds.
  */
-internal data class RtcRemoteAudioFrame(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public data class RtcRemoteAudioFrame(
     val data: ByteArray,
     val sampleRate: Int,
     val channels: Int,
@@ -30,7 +33,8 @@ internal data class RtcRemoteAudioFrame(
 /**
  * Receives copied PCM without retaining a borrowed RTC buffer.
  */
-internal fun interface RtcRemoteAudioFrameListener {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public fun interface RtcRemoteAudioFrameListener {
 
     /**
      * Receives a remote publisher's PCM packet.

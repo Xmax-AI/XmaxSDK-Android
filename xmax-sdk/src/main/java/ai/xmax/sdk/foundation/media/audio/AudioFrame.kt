@@ -10,6 +10,8 @@
 
 package ai.xmax.sdk
 
+import androidx.annotation.RestrictTo
+
 /**
  * A 48 kHz mono PCM frame for external RTC audio input.
  *
@@ -18,7 +20,8 @@ package ai.xmax.sdk
  * @param data 48 kHz mono, 16-bit PCM audio bytes.
  * @property timestampUs The monotonic frame timestamp, in microseconds.
  */
-internal class AudioFrame(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public class AudioFrame(
     data: ByteArray,
     val timestampUs: Long,
 ) {
@@ -39,7 +42,7 @@ internal class AudioFrame(
      *
      * @return The PCM bytes owned by this frame.
      */
-    internal fun dataBytes(): ByteArray = bytes
+    public fun dataBytes(): ByteArray = bytes
 
     /**
      * Compares objects by value.
@@ -62,7 +65,7 @@ internal class AudioFrame(
     /**
      * The fixed PCM format used by RTC external audio input.
      */
-    internal companion object {
+    public companion object {
 
         /**
          * The PCM sample rate, in Hz.

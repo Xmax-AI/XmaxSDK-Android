@@ -13,11 +13,13 @@ package ai.xmax.sdk.foundation.rtc
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import androidx.annotation.RestrictTo
 
 /**
  * Validates 48 kHz mono PCM16LE for external RTC audio.
  */
-internal object RtcAudioConverter {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public object RtcAudioConverter {
 
     /**
      * Validates a 10 ms, 48 kHz mono PCM16LE frame and returns its valid bytes.

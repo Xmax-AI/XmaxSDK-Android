@@ -10,13 +10,16 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import androidx.annotation.RestrictTo
+
 /**
  * A remote main stream in an RTC room.
  *
  * @property roomId The RTC room identifier.
  * @property userId The room's business user identifier.
  */
-internal data class RemoteStream(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public data class RemoteStream(
     val roomId: String,
     val userId: String,
 ) {

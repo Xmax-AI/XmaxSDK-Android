@@ -16,6 +16,10 @@ import androidx.core.content.edit
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RtcProvider
 
+/** The providers packaged in this XLab build. */
+internal val xLabRtcProviders: List<RtcProvider> =
+    if (BuildConfig.FULL_RTC) RtcProvider.entries else listOf(RtcProvider.AGORA)
+
 /**
  * 持久化 XLab 首页选择的实时模型和 RTC 供应商。
  */
@@ -39,7 +43,7 @@ internal class RealtimeModelStore(context: Context) {
 
     fun loadProvider(): RtcProvider? {
         val storedProviderId = preferences.getString(PROVIDER_KEY, null)
-        return RtcProvider.entries.firstOrNull { it.id == storedProviderId }
+        return xLabRtcProviders.firstOrNull { it.id == storedProviderId }
     }
 
     fun saveProvider(provider: RtcProvider?) {

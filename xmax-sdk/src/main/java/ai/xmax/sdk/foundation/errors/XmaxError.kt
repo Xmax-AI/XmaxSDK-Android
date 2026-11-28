@@ -96,6 +96,11 @@ public enum class XmaxErrorCode {
      * The current SDK state does not allow the operation.
      */
     OPERATION_NOT_ALLOWED,
+
+    /**
+     * The selected RTC provider's adapter module is missing.
+     */
+    RTC_UNAVAILABLE,
 }
 
 /**

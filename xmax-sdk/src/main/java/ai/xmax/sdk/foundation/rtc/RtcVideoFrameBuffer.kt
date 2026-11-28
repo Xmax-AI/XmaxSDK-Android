@@ -12,6 +12,7 @@ package ai.xmax.sdk.foundation.rtc
 
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
+import androidx.annotation.RestrictTo
 
 /**
  * Returns the shared array when all three I420 planes already match the packed I420 layout.
@@ -19,7 +20,8 @@ import ai.xmax.sdk.VideoPixelFormat
  * @param frame The frame with its plane count validated.
  * @return The shared array, or null if the frame needs packing.
  */
-internal fun contiguousI420Bytes(
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public fun contiguousI420Bytes(
     frame: VideoFrame,
 ): ByteArray? {
     val (width, height, pixelFormat) = frame.format
