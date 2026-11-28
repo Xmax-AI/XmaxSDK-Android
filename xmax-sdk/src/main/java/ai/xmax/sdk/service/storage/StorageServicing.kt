@@ -26,6 +26,8 @@ internal interface StorageServicing {
      * @param data Encoded image file bytes.
      * @param fileName The filename, including its extension, used to form the object name.
      * @param contentType The media MIME type.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
@@ -33,6 +35,8 @@ internal interface StorageServicing {
         data: ByteArray,
         fileName: String,
         contentType: String,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile
 
@@ -41,42 +45,16 @@ internal interface StorageServicing {
      *
      * @param file A readable local file.
      * @param contentType The media MIME type, or null to infer it from the extension.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    suspend fun uploadImageFile(
+    suspend fun uploadImage(
         file: File,
         contentType: String?,
-        progress: StorageProgressListener?,
-    ): StoredFile
-
-    /**
-     * Uploads image data and verifies content safety.
-     *
-     * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    suspend fun uploadImageWithSafetyCheck(
-        data: ByteArray,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener?,
-    ): StoredFile
-
-    /**
-     * Uploads a local image and verifies content safety.
-     *
-     * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    suspend fun uploadImageFileWithSafetyCheck(
-        file: File,
-        contentType: String?,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile
 
@@ -104,7 +82,7 @@ internal interface StorageServicing {
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    suspend fun uploadVideoFile(
+    suspend fun uploadVideo(
         file: File,
         contentType: String?,
         progress: StorageProgressListener?,

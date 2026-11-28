@@ -13,6 +13,8 @@ package ai.xmax.sdk.service.storage
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
+import ai.xmax.sdk.foundation.media.image.ImageManager
+import ai.xmax.sdk.foundation.media.image.JpegImage
 import ai.xmax.sdk.foundation.storage.DownloadedFile
 import ai.xmax.sdk.foundation.storage.StorageConfiguration
 import ai.xmax.sdk.foundation.storage.StorageCredential
@@ -33,6 +35,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
+ * The maximum pixel area for a compressed image upload.
+ */
+private const val IMAGE_UPLOAD_MAX_PIXELS = 1_080 * 1_920
+
+/**
+ * The Android JPEG encoder quality for image uploads.
+ */
+private const val IMAGE_UPLOAD_JPEG_QUALITY = 90
+
+/**
  * Coordinates media transfers, temporary credentials, and image safety checks.
  *
  * @property apiService The server API client.
@@ -49,6 +61,8 @@ internal class StorageService(
      * @param data Encoded image file bytes.
      * @param fileName The filename, including its extension, used to form the object name.
      * @param contentType The media MIME type.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
@@ -56,14 +70,17 @@ internal class StorageService(
         data: ByteArray,
         fileName: String,
         contentType: String,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.Bytes(data),
         fileName,
         contentType,
         MediaType.IMAGE,
-        false,
+        safetyCheck,
         progress,
+        encodeImageAsJpeg = compression,
     )
 
     /**
@@ -71,64 +88,25 @@ internal class StorageService(
      *
      * @param file A readable local file.
      * @param contentType The media MIME type, or null to infer it from the extension.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadImageFile(
+    override suspend fun uploadImage(
         file: File,
         contentType: String?,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.LocalFile(file),
         file.name,
         contentType ?: inferImageContentType(file.name),
         MediaType.IMAGE,
-        false,
+        safetyCheck,
         progress,
-    )
-
-    /**
-     * Uploads image data and verifies content safety.
-     *
-     * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    override suspend fun uploadImageWithSafetyCheck(
-        data: ByteArray,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener?,
-    ): StoredFile = upload(
-        StorageSource.Bytes(data),
-        fileName,
-        contentType,
-        MediaType.IMAGE,
-        true,
-        progress,
-    )
-
-    /**
-     * Uploads a local image and verifies content safety.
-     *
-     * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    override suspend fun uploadImageFileWithSafetyCheck(
-        file: File,
-        contentType: String?,
-        progress: StorageProgressListener?,
-    ): StoredFile = upload(
-        StorageSource.LocalFile(file),
-        file.name,
-        contentType ?: inferImageContentType(file.name),
-        MediaType.IMAGE,
-        true,
-        progress,
+        encodeImageAsJpeg = compression,
     )
 
     /**
@@ -162,7 +140,7 @@ internal class StorageService(
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadVideoFile(
+    override suspend fun uploadVideo(
         file: File,
         contentType: String?,
         progress: StorageProgressListener?,
@@ -216,7 +194,7 @@ internal class StorageService(
     )
 
     /**
-     * Validates and uploads media, optionally checking image content safety before returning.
+     * Validates and uploads media, with optional JPEG encoding and content safety checks for images.
      *
      * @param source The local file or bytes to upload.
      * @param fileName The filename, including its extension, used to form the object name.
@@ -224,6 +202,7 @@ internal class StorageService(
      * @param mediaType The permitted upload media type.
      * @param checksSafety Whether to check image safety after upload.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
+     * @param encodeImageAsJpeg Whether to resize and encode the image before transfer.
      * @return The uploaded URL, object key, and entity tag.
      */
     private suspend fun upload(
@@ -233,6 +212,7 @@ internal class StorageService(
         mediaType: MediaType,
         checksSafety: Boolean,
         progress: StorageProgressListener?,
+        encodeImageAsJpeg: Boolean = false,
     ): StoredFile {
         val startedAt = System.nanoTime()
         return try {
@@ -242,7 +222,14 @@ internal class StorageService(
                 contentType,
                 mediaType,
             )
-            val resolution = readResolution(
+            val jpeg = if (encodeImageAsJpeg) prepareImage(source) else null
+            val uploadSource = jpeg?.let { StorageSource.Bytes(it.data) } ?: source
+            val uploadName = if (jpeg != null) "${safeName.substringBeforeLast('.')}.jpg" else safeName
+            val uploadContentType = if (jpeg != null) "image/jpeg" else contentType.trim()
+            val resolution = jpeg?.let { formatResolution(
+                it.width,
+                it.height,
+            ) } ?: readResolution(
                 source,
                 mediaType,
             )
@@ -260,7 +247,7 @@ internal class StorageService(
                         "├─ ${XmaxLogger.localized(
                             "大小：",
                             "Size: ",
-                        )}${formatByteCount(source.byteCount)}\n" +
+                        )}${formatByteCount(uploadSource.byteCount)}\n" +
                         "└─ ${XmaxLogger.localized(
                             "安全检测：",
                             "Safety Check: ",
@@ -270,11 +257,11 @@ internal class StorageService(
 
             val temporary = fetchStorageConfiguration()
             val objectKey = "${temporary.prefix}${System.currentTimeMillis()}_" +
-                "${UUID.randomUUID().toString().lowercase()}_$safeName"
+                "${UUID.randomUUID().toString().lowercase()}_$uploadName"
             val stored = storageManager.upload(
-                source = source,
+                source = uploadSource,
                 objectKey = objectKey,
-                contentType = contentType.trim(),
+                contentType = uploadContentType,
                 configuration = temporary.configuration,
                 progress = progress,
             )
@@ -332,6 +319,27 @@ internal class StorageService(
             )
             throw resolvedError
         }
+    }
+
+    /**
+     * Prepares a JPEG from the original upload input on the I/O dispatcher.
+     *
+     * @param source The encoded image bytes or local image file.
+     * @return The JPEG to upload and its output dimensions.
+     */
+    private suspend fun prepareImage(
+        source: StorageSource,
+    ): JpegImage = withContext(Dispatchers.IO) {
+        ImageManager().encodeJpeg(
+            openStream = {
+                when (source) {
+                    is StorageSource.Bytes -> source.data.inputStream()
+                    is StorageSource.LocalFile -> source.file.inputStream()
+                }
+            },
+            maximumPixels = IMAGE_UPLOAD_MAX_PIXELS,
+            quality = IMAGE_UPLOAD_JPEG_QUALITY,
+        )
     }
 
     /**

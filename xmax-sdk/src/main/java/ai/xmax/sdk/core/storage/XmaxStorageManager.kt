@@ -31,6 +31,8 @@ internal class XmaxStorageManager(
      * @param data Encoded image file bytes.
      * @param fileName The filename, including its extension, used to form the object name.
      * @param contentType The media MIME type.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
@@ -38,12 +40,16 @@ internal class XmaxStorageManager(
         data: ByteArray,
         fileName: String,
         contentType: String,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: XmaxStorageProgressListener?,
     ): XmaxUploadedFile = storageService
         .uploadImage(
             data,
             fileName,
             contentType,
+            safetyCheck,
+            compression,
             progress.toStorageProgressListener(),
         )
         .toPublicModel()
@@ -53,17 +59,23 @@ internal class XmaxStorageManager(
      *
      * @param file A readable local file.
      * @param contentType The media MIME type, or null to infer it from the extension.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadImageFile(
+    override suspend fun uploadImage(
         file: File,
         contentType: String?,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: XmaxStorageProgressListener?,
     ): XmaxUploadedFile = storageService
-        .uploadImageFile(
+        .uploadImage(
             file,
             contentType,
+            safetyCheck,
+            compression,
             progress.toStorageProgressListener(),
         )
         .toPublicModel()
@@ -73,77 +85,22 @@ internal class XmaxStorageManager(
      *
      * @param filePath A readable local file path.
      * @param contentType The media MIME type, or null to infer it from the extension.
+     * @param safetyCheck Whether to check image content after upload.
+     * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadImageFile(
+    override suspend fun uploadImage(
         filePath: String,
         contentType: String?,
+        safetyCheck: Boolean,
+        compression: Boolean,
         progress: XmaxStorageProgressListener?,
-    ): XmaxUploadedFile = uploadImageFile(
+    ): XmaxUploadedFile = uploadImage(
         File(filePath),
         contentType,
-        progress,
-    )
-
-    /**
-     * Uploads encoded image data and checks its content before returning.
-     *
-     * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    override suspend fun uploadImageWithSafetyCheck(
-        data: ByteArray,
-        fileName: String,
-        contentType: String,
-        progress: XmaxStorageProgressListener?,
-    ): XmaxUploadedFile = storageService
-        .uploadImageWithSafetyCheck(
-            data,
-            fileName,
-            contentType,
-            progress.toStorageProgressListener(),
-        )
-        .toPublicModel()
-
-    /**
-     * Uploads a local image file and checks its content before returning.
-     *
-     * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    override suspend fun uploadImageFileWithSafetyCheck(
-        file: File,
-        contentType: String?,
-        progress: XmaxStorageProgressListener?,
-    ): XmaxUploadedFile = storageService
-        .uploadImageFileWithSafetyCheck(
-            file,
-            contentType,
-            progress.toStorageProgressListener(),
-        )
-        .toPublicModel()
-
-    /**
-     * Uploads a local image file and checks its content before returning.
-     *
-     * @param filePath A readable local file path.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param progress The transferred-byte and total-byte callback, or null to omit progress.
-     * @return The uploaded URL, object key, and entity tag.
-     */
-    override suspend fun uploadImageFileWithSafetyCheck(
-        filePath: String,
-        contentType: String?,
-        progress: XmaxStorageProgressListener?,
-    ): XmaxUploadedFile = uploadImageFileWithSafetyCheck(
-        File(filePath),
-        contentType,
+        safetyCheck,
+        compression,
         progress,
     )
 
@@ -178,12 +135,12 @@ internal class XmaxStorageManager(
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadVideoFile(
+    override suspend fun uploadVideo(
         file: File,
         contentType: String?,
         progress: XmaxStorageProgressListener?,
     ): XmaxUploadedFile = storageService
-        .uploadVideoFile(
+        .uploadVideo(
             file,
             contentType,
             progress.toStorageProgressListener(),
@@ -198,11 +155,11 @@ internal class XmaxStorageManager(
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
-    override suspend fun uploadVideoFile(
+    override suspend fun uploadVideo(
         filePath: String,
         contentType: String?,
         progress: XmaxStorageProgressListener?,
-    ): XmaxUploadedFile = uploadVideoFile(
+    ): XmaxUploadedFile = uploadVideo(
         File(filePath),
         contentType,
         progress,

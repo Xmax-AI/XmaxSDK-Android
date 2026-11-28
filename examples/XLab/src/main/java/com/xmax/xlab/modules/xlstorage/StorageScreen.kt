@@ -184,12 +184,17 @@ public fun StorageScreen(
                     }
                 }
                 val uploaded = when (media.kind) {
-                    StorageMediaKind.IMAGE -> if (withSafetyCheck) {
-                        manager.uploadImageFileWithSafetyCheck(media.localFile, media.mimeType, progress)
-                    } else {
-                        manager.uploadImageFile(media.localFile, media.mimeType, progress)
-                    }
-                    StorageMediaKind.VIDEO -> manager.uploadVideoFile(media.localFile, media.mimeType, progress)
+                    StorageMediaKind.IMAGE -> manager.uploadImage(
+                        file = media.localFile,
+                        contentType = media.mimeType,
+                        safetyCheck = withSafetyCheck,
+                        progress = progress,
+                    )
+                    StorageMediaKind.VIDEO -> manager.uploadVideo(
+                        file = media.localFile,
+                        contentType = media.mimeType,
+                        progress = progress,
+                    )
                 }
                 uploadProgress = 1f
                 uploadElapsedMs = System.currentTimeMillis() - startedAt

@@ -56,7 +56,10 @@ internal class RealtimeReferenceUploader(
             resolver.openInputStream(uri)?.use { input ->
                 localFile.outputStream().use { output -> input.copyTo(output) }
             } ?: error("无法读取所选参考图")
-            storageManager.uploadImageFile(localFile, mimeType).url
+            storageManager.uploadImage(
+                file = localFile,
+                contentType = mimeType,
+            ).url
         } finally {
             localFile.delete()
         }
