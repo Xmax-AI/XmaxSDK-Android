@@ -191,10 +191,11 @@ internal class TrtcPlatform(
         if (listener == null) {
             if (videoListener?.first != streamId) return 0
             videoListener = null
+            // TRTC validates both formats before clearing the callback.
             return cloud.setRemoteVideoRenderListener(
                 streamId,
-                TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_UNKNOWN,
-                TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_UNKNOWN,
+                TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_I420,
+                TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_BYTE_ARRAY,
                 null,
             )
         }
