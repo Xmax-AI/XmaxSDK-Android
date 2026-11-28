@@ -239,7 +239,7 @@ setContentView(videoView)
 // Create a camera stream and bind the preview
 // Obtain camera permission first
 val localStream = realtime.createLocalCameraStream(
-    videoFormat = RealtimeCameraPreset.RESOLUTION_1080X1920,
+    videoFormat = RealtimeCameraFormat.RESOLUTION_1080X1920,
     camera = RealtimeCamera.Position(CameraPosition.FRONT),
     microphone = RealtimeMicrophone.Disabled,
 )

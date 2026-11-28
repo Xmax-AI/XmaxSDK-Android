@@ -1,5 +1,5 @@
 //
-//  RealtimeCameraPreset.kt
+//  RealtimeCameraFormat.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -13,11 +13,11 @@ package ai.xmax.sdk
 import androidx.compose.ui.unit.IntSize
 
 /**
- * A camera resolution preset whose availability depends on the selected model.
+ * Predefined camera output dimensions supported by the selected model.
  *
  * @property size The output dimensions, in pixels, without frame rate or bitrate settings.
  */
-public enum class RealtimeCameraPreset(
+public enum class RealtimeCameraFormat(
     public val size: IntSize,
 ) {
 

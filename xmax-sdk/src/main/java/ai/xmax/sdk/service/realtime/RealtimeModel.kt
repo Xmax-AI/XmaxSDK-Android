@@ -18,14 +18,14 @@ package ai.xmax.sdk
  * @property id The model identifier sent to the server.
  * @property displayName The display name shown to developers and users.
  * @property maximumInputPixels The maximum local frame pixel area.
- * @property cameraPresets The fixed resolution buckets supported by the model.
+ * @property cameraFormats The fixed resolution buckets supported by the model.
  * @property redundantSignalingEnabled Whether generation commands use RTC retries and HTTP relay; defaults to false.
  */
 public enum class RealtimeModel(
     public val id: String,
     public val displayName: String,
     public val maximumInputPixels: Int,
-    private val cameraPresets: List<RealtimeCameraPreset>,
+    private val cameraFormats: List<RealtimeCameraFormat>,
     internal val redundantSignalingEnabled: Boolean = false,
 ) {
 
@@ -36,12 +36,12 @@ public enum class RealtimeModel(
         id = "x2.1",
         displayName = "X2.1",
         maximumInputPixels = 2_100_000,
-        cameraPresets = listOf(
-            RealtimeCameraPreset.RESOLUTION_1920X1080,
-            RealtimeCameraPreset.RESOLUTION_1080X1920,
-            RealtimeCameraPreset.RESOLUTION_1408X1408,
-            RealtimeCameraPreset.RESOLUTION_1152X1536,
-            RealtimeCameraPreset.RESOLUTION_1536X1152,
+        cameraFormats = listOf(
+            RealtimeCameraFormat.RESOLUTION_1920X1080,
+            RealtimeCameraFormat.RESOLUTION_1080X1920,
+            RealtimeCameraFormat.RESOLUTION_1408X1408,
+            RealtimeCameraFormat.RESOLUTION_1152X1536,
+            RealtimeCameraFormat.RESOLUTION_1536X1152,
         ),
         redundantSignalingEnabled = true,
     ),
@@ -53,12 +53,12 @@ public enum class RealtimeModel(
         id = "x2.1-flash",
         displayName = "X2.1 Flash",
         maximumInputPixels = 960 * 960,
-        cameraPresets = listOf(
-            RealtimeCameraPreset.RESOLUTION_704X1280,
-            RealtimeCameraPreset.RESOLUTION_1280X704,
-            RealtimeCameraPreset.RESOLUTION_960X960,
-            RealtimeCameraPreset.RESOLUTION_1024X768,
-            RealtimeCameraPreset.RESOLUTION_768X1024,
+        cameraFormats = listOf(
+            RealtimeCameraFormat.RESOLUTION_704X1280,
+            RealtimeCameraFormat.RESOLUTION_1280X704,
+            RealtimeCameraFormat.RESOLUTION_960X960,
+            RealtimeCameraFormat.RESOLUTION_1024X768,
+            RealtimeCameraFormat.RESOLUTION_768X1024,
         ),
     ),
 
@@ -71,10 +71,10 @@ public enum class RealtimeModel(
      * them into the closest model canvas.
      */
     public val supportedVideoFormats: List<RealtimeVideoFormat>
-        get() = cameraPresets.map { preset ->
+        get() = cameraFormats.map { format ->
             RealtimeVideoFormat(
-                width = preset.size.width,
-                height = preset.size.height,
+                width = format.size.width,
+                height = format.size.height,
                 fps = defaultFrameRate,
             )
         }

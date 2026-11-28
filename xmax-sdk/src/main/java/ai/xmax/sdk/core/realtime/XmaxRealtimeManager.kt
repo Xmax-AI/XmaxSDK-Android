@@ -145,11 +145,11 @@ internal class XmaxRealtimeManager(
         get() = mediaController.currentTrack?.takeIf { it.position != null }?.videoFormat
 
     /**
-     * The preset matching current camera dimensions, independent of frame rate or encoding level.
+     * The predefined format matching current camera dimensions, independent of frame rate or encoding level.
      */
-    override val currentCameraPreset: RealtimeCameraPreset?
+    override val currentCameraFormat: RealtimeCameraFormat?
         get() = currentCameraVideoFormat?.let { format ->
-            RealtimeCameraPreset.entries.firstOrNull {
+            RealtimeCameraFormat.entries.firstOrNull {
                 it.size.width == format.width && it.size.height == format.height
             }
         }
@@ -453,15 +453,15 @@ internal class XmaxRealtimeManager(
     /**
      * Updates camera dimensions while preserving frame rate and encoding settings.
      *
-     * @param preset The target resolution preset supported by the model.
+     * @param format The predefined output dimensions supported by the model.
      */
     override suspend fun updateCameraFormat(
-        preset: RealtimeCameraPreset,
+        format: RealtimeCameraFormat,
     ) {
         updateCameraFormat { current ->
             current.copy(
-                width = preset.size.width,
-                height = preset.size.height,
+                width = format.size.width,
+                height = format.size.height,
             )
         }
     }
