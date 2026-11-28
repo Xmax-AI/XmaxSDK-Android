@@ -230,7 +230,11 @@ internal class TrtcRemoteVideoSink {
      * @param userId The publisher to unbind, or null to clear the sink.
      */
     fun unbind(userId: String? = null) {
-        binding.updateAndGet { current -> current?.takeUnless { userId == null || it.userId == userId } }
+        while (true) {
+            val current = binding.get() ?: return
+            if (userId != null && current.userId != userId) return
+            if (binding.compareAndSet(current, null)) return
+        }
     }
 
     /**

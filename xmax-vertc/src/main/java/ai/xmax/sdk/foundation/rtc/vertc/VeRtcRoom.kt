@@ -54,6 +54,7 @@ import com.ss.bytertc.engine.type.NetworkQualityStats
 import com.ss.bytertc.engine.type.RemoteStreamStats
 import com.ss.bytertc.engine.type.RoomState
 import com.ss.bytertc.engine.type.RoomStateChangeReason
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -121,7 +122,7 @@ internal class VeRtcRoom(
     /**
      * The users currently publishing a main video stream.
      */
-    private val videoPublishers = ConcurrentHashMap.newKeySet<String>()
+    private val videoPublishers = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     /**
      * Serializes native sends with leaving and destroying the room.
