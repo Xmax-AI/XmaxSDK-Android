@@ -29,6 +29,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import ai.xmax.sdk.foundation.rtc.RtcEngineManager
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.RtcProvider
 import org.json.JSONObject
 
@@ -348,38 +350,40 @@ internal class RealtimeSessionService(
             else -> defaultProvider ?: return null
         }
 
-        val token = payload.nonEmptyString(if (provider == RtcProvider.TRTC) "user_sig" else "room_token")
-            ?: return null
-        val privateMapKey = if (provider == RtcProvider.TRTC) {
-            if (appId.toIntOrNull()?.let { it > 0 } != true) return null
-            payload.nonEmptyString("private_map_key_with_string_room_id") ?: return null
-        } else {
-            null
-        }
-        val userId = when (provider) {
-            RtcProvider.AGORA, RtcProvider.TRTC -> payload.nonEmptyString("rtc_user_id")
-            RtcProvider.VERTC -> payload.nonEmptyString("user_id") ?: sessionUserId
-        } ?: return null
-        val botName = when (provider) {
-            RtcProvider.AGORA -> payload.nonEmptyString("rtc_bot_id") ?: return null
-            RtcProvider.VERTC -> payload.nonEmptyString("bot_name")
-            RtcProvider.TRTC -> payload.nonEmptyString("rtc_bot_id") ?: payload.nonEmptyString("bot_name")
-        }
+        return when (provider) {
+            RtcProvider.AGORA -> {
+                val userId = payload.nonEmptyString("rtc_user_id") ?: return null
+                val botName = payload.nonEmptyString("rtc_bot_id") ?: return null
+                val token = payload.nonEmptyString("room_token") ?: return null
+                RealtimeSessionConnection(
+                    room = RoomJoinConfiguration(roomId, userId, RtcJoinCredentials.Agora(token), appId),
+                    botName = botName,
+                )
+            }
 
-        return RealtimeSessionConnection(
-            roomId = roomId,
-            userId = userId,
-            token = token,
-            botName = botName,
-            appId = appId,
-            provider = provider,
-            privateMapKey = privateMapKey,
-            businessUserId = if (provider == RtcProvider.TRTC) {
-                payload.nonEmptyString("user_id") ?: sessionUserId
-            } else {
-                null
-            },
-        )
+            RtcProvider.VERTC -> {
+                val userId = payload.nonEmptyString("user_id") ?: sessionUserId ?: return null
+                val token = payload.nonEmptyString("room_token") ?: return null
+                RealtimeSessionConnection(
+                    room = RoomJoinConfiguration(roomId, userId, RtcJoinCredentials.VeRtc(token), appId),
+                    botName = payload.nonEmptyString("bot_name"),
+                )
+            }
+
+            RtcProvider.TRTC -> {
+                if (appId.toIntOrNull()?.let { it > 0 } != true) return null
+                val userId = payload.nonEmptyString("rtc_user_id") ?: return null
+                val credentials = RtcJoinCredentials.Trtc(
+                    userSig = payload.nonEmptyString("user_sig") ?: return null,
+                    privateMapKey = payload.nonEmptyString("private_map_key_with_string_room_id") ?: return null,
+                    businessUserId = payload.nonEmptyString("user_id") ?: sessionUserId,
+                )
+                RealtimeSessionConnection(
+                    room = RoomJoinConfiguration(roomId, userId, credentials, appId),
+                    botName = payload.nonEmptyString("rtc_bot_id") ?: payload.nonEmptyString("bot_name"),
+                )
+            }
+        }
     }
 
     /**

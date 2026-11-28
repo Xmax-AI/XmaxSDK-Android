@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.stream.room
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimeReferenceVideo
 import ai.xmax.sdk.RealtimeVideoFormat
@@ -33,7 +34,7 @@ class DownlinkEncodingTest {
     fun `start uses target dimensions and ignores explicit uplink bitrates`() = runTest {
         val rtc = RtcManagingStub()
         val room = RoomController(rtc, RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope))
-        room.join(RealtimeSessionConnection("room", "user", "token", "bot")) {}
+        room.join(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot")) {}
         val source = RealtimeVideoFormat(1024, 1920, 30, minimumBitrate = 9000, maximumBitrate = 9500)
         val target = RealtimeVideoFormat(640, 480, 30, minimumBitrate = 8000, maximumBitrate = 9000)
 
@@ -59,7 +60,7 @@ class DownlinkEncodingTest {
     fun `start and size changes use fixed minimum and bounded maximum bitrate`() = runTest {
         val rtc = RtcManagingStub()
         val room = RoomController(rtc, RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope))
-        room.join(RealtimeSessionConnection("room", "user", "token", "bot")) {}
+        room.join(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot")) {}
         val cases = listOf(
             Triple(RealtimeVideoFormat(2, 2, 1), 500, 500),
             Triple(RealtimeVideoFormat(224, 224, 30), 500, 500),
@@ -92,7 +93,7 @@ class DownlinkEncodingTest {
     fun `invalid target and cancelled updates never send messages`() = runTest {
         val rtc = RtcManagingStub()
         val room = RoomController(rtc, RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope))
-        room.join(RealtimeSessionConnection("room", "user", "token", "bot")) {}
+        room.join(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot")) {}
         val format = RealtimeVideoFormat(640, 480, 30)
         val count = messages(rtc).size
 
@@ -118,7 +119,7 @@ class DownlinkEncodingTest {
     fun `downlink bitrate uses fixed 24 fps regardless of local frame rate`() = runTest {
         val rtc = RtcManagingStub()
         val room = RoomController(rtc, RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope))
-        room.join(RealtimeSessionConnection("room", "user", "token", "bot")) {}
+        room.join(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot")) {}
 
         for (fps in listOf(15, 24, 30, 60)) {
             val format = RealtimeVideoFormat(1024, 1920, fps)

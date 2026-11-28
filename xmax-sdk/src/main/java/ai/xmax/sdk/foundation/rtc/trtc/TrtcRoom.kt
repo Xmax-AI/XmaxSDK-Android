@@ -13,6 +13,7 @@ package ai.xmax.sdk.foundation.rtc.trtc
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
@@ -148,7 +149,8 @@ internal class TrtcRoom(
             val event = runCatching { JSONObject(complete) }.getOrNull() ?: return
             val target = event.opt("user_id") as? String
             val configuration = joinConfiguration ?: return
-            if (!target.isNullOrBlank() && target != configuration.userId && target != configuration.businessUserId) return
+            val credentials = configuration.credentials as? RtcJoinCredentials.Trtc ?: return
+            if (!target.isNullOrBlank() && target != configuration.userId && target != credentials.businessUserId) return
             events()?.onUserMessageReceived(RemoteStream(roomId, userId), complete)
         }
 
@@ -206,8 +208,9 @@ internal class TrtcRoom(
      * Joins with string room authorization and manual remote subscriptions.
      */
     override fun join(configuration: RoomJoinConfiguration): Int {
+        val credentials = configuration.credentials as? RtcJoinCredentials.Trtc ?: return -1
         val appId = configuration.appId.toIntOrNull()?.takeIf { it > 0 } ?: return -1
-        val privateMapKey = configuration.privateMapKey?.takeIf(String::isNotBlank) ?: return -1
+        if (credentials.privateMapKey.isBlank()) return -1
         joinConfiguration = configuration
         cloud.addListener(listener)
         cloud.setDefaultStreamRecvMode(false, false)
@@ -215,9 +218,9 @@ internal class TrtcRoom(
             TRTCCloudDef.TRTCParams().apply {
                 sdkAppId = appId
                 userId = configuration.userId
-                userSig = configuration.token
+                userSig = credentials.userSig
                 strRoomId = configuration.roomId
-                this.privateMapKey = privateMapKey
+                privateMapKey = credentials.privateMapKey
                 role = TRTCCloudDef.TRTCRoleAnchor
             },
             TRTCCloudDef.TRTC_APP_SCENE_VIDEOCALL,

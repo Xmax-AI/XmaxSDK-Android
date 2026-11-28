@@ -315,7 +315,7 @@ internal class StreamController(
         try {
             // Prepare room identity before joining because remote publication can arrive as soon as entry completes.
             configureRoom(
-                connection.roomId,
+                connection.room.roomId,
                 connection.botName,
             )
             roomController.join(

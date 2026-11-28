@@ -295,7 +295,7 @@ internal class MediaController(
     override suspend fun prepareConnection(
         connection: RealtimeSessionConnection,
     ) = operationMutex.withLock {
-        rtcManager.initialize(connection.provider, connection.appId)
+        rtcManager.initialize(connection.room.provider, connection.room.appId)
         if (networkVideoReference == null) {
             rtcManager.useExternalVideoSource()
             if (hasAudio) rtcManager.startExternalAudioSource()

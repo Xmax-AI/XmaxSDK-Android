@@ -17,6 +17,7 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcAudioConverter
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
@@ -1061,6 +1062,7 @@ private class AgoraRtcPlatform(
         override fun join(
             configuration: RoomJoinConfiguration,
         ): Int {
+            val credentials = configuration.credentials as? RtcJoinCredentials.Agora ?: return -2
             if (configuration.appId != appId) return -2
 
             if (!activeRoom.compareAndSet(
@@ -1070,7 +1072,7 @@ private class AgoraRtcPlatform(
 
             localAccount = configuration.userId
             val result = engine.joinChannelWithUserAccountEx(
-                configuration.token,
+                credentials.token,
                 roomId,
                 configuration.userId,
                 ChannelMediaOptions().apply {

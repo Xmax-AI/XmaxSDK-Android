@@ -26,7 +26,6 @@ import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
 import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.stream.encoding.EncodingBitratePolicy
@@ -114,16 +113,7 @@ internal class RoomController(
             heartbeat.stop()
             val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
             timing?.mark(RealtimeTiming.Stage.ROOM_START)
-            rtcManager.joinRoom(
-                RoomJoinConfiguration(
-                    roomId = connection.roomId,
-                    userId = connection.userId,
-                    token = connection.token,
-                    appId = connection.appId,
-                    privateMapKey = connection.privateMapKey,
-                    businessUserId = connection.businessUserId,
-                ),
-            )
+            rtcManager.joinRoom(connection.room)
             timing?.mark(RealtimeTiming.Stage.ROOM_END)
             ensureActive()
 
@@ -132,8 +122,8 @@ internal class RoomController(
                     false
                 } else {
                     state = State.Joined(
-                        connection.userId,
-                        connection.roomId,
+                        connection.room.userId,
+                        connection.room.roomId,
                         connection.botName,
                         operationId,
                     )
@@ -144,7 +134,7 @@ internal class RoomController(
                             operationId,
                         )
                     }
-                    heartbeat.start(connection.userId)
+                    heartbeat.start(connection.room.userId)
                     true
                 }
             }

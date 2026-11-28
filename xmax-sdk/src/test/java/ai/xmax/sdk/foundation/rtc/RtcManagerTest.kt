@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RtcProvider
 import org.junit.Assert.assertNull
 
@@ -258,7 +259,7 @@ public class RtcManagerTest {
 
         val joining = async {
             manager.joinRoom(
-                RoomJoinConfiguration(
+                agoraRoomJoinConfiguration(
                     roomId = " room-1 ",
                     userId = " user-1 ",
                     token = " token-1 ",
@@ -807,7 +808,7 @@ public class RtcManagerTest {
         roomId: String = "room-1",
         userId: String = "user-1",
         token: String = "token-1",
-    ): RoomJoinConfiguration = RoomJoinConfiguration(roomId, userId, token)
+    ): RoomJoinConfiguration = agoraRoomJoinConfiguration(roomId, userId, token)
 
     private fun sampleVideoFrame(): VideoFrame = VideoFrame(
         format = VideoFormat(1, 1, VideoPixelFormat.RGBA),
@@ -957,7 +958,7 @@ public class RtcManagerTest {
     }
 
     private suspend fun TestScope.join(manager: RtcManager, room: FakeRtcRoom) {
-        val joining = async { manager.joinRoom(RoomJoinConfiguration("room", "local", "token")) }
+        val joining = async { manager.joinRoom(validConfiguration(roomId = "room", userId = "local")) }
         runCurrent()
         room.emit("room", joined = true)
         joining.await()

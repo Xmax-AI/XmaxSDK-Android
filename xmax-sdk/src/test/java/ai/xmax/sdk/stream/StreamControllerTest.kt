@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.stream
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimeNetworkQualityListener
 import ai.xmax.sdk.RealtimeNetworkQuality
@@ -67,7 +68,7 @@ class StreamControllerTest {
         val ready = CompletableDeferred<Unit>()
         val connection = async {
             controller.connect(
-                RealtimeSessionConnection("room", "user", "token", "bot"),
+                RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"),
                 includeLocalAudio = true,
                 beforePublish = {
                     warmingUp.complete(Unit)
@@ -102,7 +103,7 @@ class StreamControllerTest {
             .map { org.json.JSONObject(it.message) }
             .filter { it.getString("event") == "change_target_size" }
 
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
         assertTrue(runCatching { controller.updateDownlinkVideoResolution("task", target) {} }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
         val confirmation = controller.beginGeneration("task", format, RealtimeContext("prompt"), targetVideoFormat = target)
         assertTrue(runCatching { controller.updateDownlinkVideoResolution("task", target) {} }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
@@ -144,7 +145,7 @@ class StreamControllerTest {
         val remote = mutableListOf<DownlinkVideoStatistics?>()
         controller.setUplinkVideoStatisticsListener(local::add)
         controller.setDownlinkVideoStatisticsListener(remote::add)
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
         val confirmation = controller.beginGeneration("task", RealtimeVideoFormat(1024, 1920, 30), RealtimeContext("prompt"))
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
         confirmation.await()
@@ -164,7 +165,7 @@ class StreamControllerTest {
         runCurrent()
         assertEquals(null, local.last())
 
-        controller.connect(RealtimeSessionConnection("room-2", "user", "token", "bot"), false, false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room-2", "user", "token"), "bot"), false, false) {}
         rtc.emitUplinkVideoStatistics(UplinkVideoStatistics(bitrateKbps = 99))
         runCurrent()
         assertEquals(null, local.last())
@@ -195,7 +196,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
             remoteStreamListener = events::add,
         )
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
         val starting = async { controller.beginGeneration("task", RealtimeVideoFormat(1024, 1920, 30), RealtimeContext("prompt")) }
         runCurrent()
@@ -229,7 +230,7 @@ class StreamControllerTest {
             encodingController = EncodingStub, qualityController = QualityStub,
             generationScope = backgroundScope, renderDispatcher = StandardTestDispatcher(testScheduler),
         )
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false, false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false, false) {}
         assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalVideo))
         assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalAudio))
         val context = RealtimeContext("prompt", "image", ai.xmax.sdk.RealtimeReferenceVideo("https://example.test/video.mp4"))
@@ -274,7 +275,7 @@ class StreamControllerTest {
             encodingController = EncodingStub, qualityController = QualityStub,
             generationScope = backgroundScope, renderDispatcher = StandardTestDispatcher(testScheduler),
         )
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false, false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false, false) {}
         var completions = 0
         val context = RealtimeContext("prompt", referenceVideo = ai.xmax.sdk.RealtimeReferenceVideo("https://example.test/video.mp4"))
         controller.beginGeneration("first", RealtimeVideoFormat(704, 1280, 24), context)
@@ -311,7 +312,7 @@ class StreamControllerTest {
             encodingController = EncodingStub, qualityController = QualityStub,
             generationScope = backgroundScope, renderDispatcher = StandardTestDispatcher(testScheduler),
         )
-        controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
         controller.beginGeneration("task", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"))
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
         var completions = 0
@@ -338,7 +339,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
 
-        controller.connect(RealtimeSessionConnection("room-id", "user", "token", "bot-id"), false) {}
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room-id", "user", "token"), "bot-id"), false) {}
         assertTrue(rtc.calls.contains(RtcManagingCall.SubscribeRemoteVideo("bot-id", true)))
 
         rtc.emitRemoteVideoPublished("bot-id", false, roomId = "old-room")
@@ -362,7 +363,7 @@ class StreamControllerTest {
         ai.xmax.sdk.RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add).measure {
             val attempt = kotlinx.coroutines.currentCoroutineContext()[ai.xmax.sdk.RealtimeTiming.Attempt]!!
             attempt.mark(ai.xmax.sdk.RealtimeTiming.Stage.CONNECTION_START)
-            controller.connect(RealtimeSessionConnection("room", "user", "token", "bot"), false) {}
+            controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
             attempt.mark(ai.xmax.sdk.RealtimeTiming.Stage.CONNECTION_END)
             val confirmation = controller.beginGeneration("task", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"))
             kotlinx.coroutines.delay(10)
@@ -405,7 +406,8 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         controller.connect(RealtimeSessionConnection(
-            roomId = "room-id", userId = "user-id", token = "token", botName = "bot-id",
+            room = agoraRoomJoinConfiguration("room-id", "user-id", "token"),
+            botName = "bot-id",
         ), includeLocalAudio = false) {}
         val confirmation = controller.beginGeneration(
             "task-id", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"),
@@ -442,9 +444,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         val connection = RealtimeSessionConnection(
-            roomId = "room-id",
-            userId = "user-id",
-            token = "room-token",
+            room = agoraRoomJoinConfiguration("room-id", "user-id", "room-token"),
             botName = "bot-id",
         )
 
@@ -486,9 +486,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         val connection = RealtimeSessionConnection(
-            roomId = "room-id",
-            userId = "user-id",
-            token = "room-token",
+            room = agoraRoomJoinConfiguration("room-id", "user-id", "room-token"),
             botName = "bot-id",
         )
 
@@ -559,7 +557,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         controller.connect(
-            RealtimeSessionConnection("room-id", "user-id", "token", "bot-id"),
+            RealtimeSessionConnection(agoraRoomJoinConfiguration("room-id", "user-id", "token"), "bot-id"),
             includeLocalAudio = false,
         ) {}
         val taskId = "task-token?os=android"
@@ -615,7 +613,7 @@ class StreamControllerTest {
 
         controller.pushCameraVideoFrame(frame)
         controller.connect(
-            RealtimeSessionConnection("room-id", "user-id", "token", "bot-id"),
+            RealtimeSessionConnection(agoraRoomJoinConfiguration("room-id", "user-id", "token"), "bot-id"),
             includeLocalAudio = false,
         ) {}
         controller.pushCameraVideoFrame(frame)
@@ -641,7 +639,7 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         controller.connect(
-            RealtimeSessionConnection("room-id", "user-id", "token", "bot-id"),
+            RealtimeSessionConnection(agoraRoomJoinConfiguration("room-id", "user-id", "token"), "bot-id"),
             includeLocalAudio = false,
         ) {}
         val frame = VideoFrame(

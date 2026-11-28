@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.media.MediaControlling
 import ai.xmax.sdk.media.interaction.InteractionFrame
@@ -1976,7 +1977,7 @@ private class SessionStub : RealtimeSessionServicing {
     override suspend fun createSession(model: RealtimeModel): RealtimeSession {
         createError?.let { throw it }
         withContext(NonCancellable) { createBarrier?.await() }
-        return RealtimeSession("session-${++count}", userId = "local", status = "ACTIVE", closeReason = null, connection = RealtimeSessionConnection("room-$count", "local", "token", "bot"))
+        return RealtimeSession("session-${++count}", userId = "local", status = "ACTIVE", closeReason = null, connection = RealtimeSessionConnection(agoraRoomJoinConfiguration("room-$count", "local", "token"), "bot"))
     }
     override fun startHeartbeat(
         sessionId: String,

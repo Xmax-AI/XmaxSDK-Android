@@ -1505,7 +1505,7 @@ internal class RtcManager(
         return copy(
             roomId = roomId.trim().requireValue("RTC room ID"),
             userId = userId.trim().requireValue("RTC user ID"),
-            token = token.trim().requireValue("RTC room token"),
+            credentials = credentials.normalized(),
             appId = appId.trim().requireValue("RTC App ID"),
         )
     }

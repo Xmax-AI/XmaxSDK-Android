@@ -890,7 +890,7 @@ internal class XmaxRealtimeManager(
                 beforeJoin = { connection ->
                     mediaController.prepareConnection(connection)
                     token.ensureCurrent()
-                    streamController.setRtcProvider(connection.provider)
+                    streamController.setRtcProvider(connection.room.provider)
                     connectionManager.prepareQuality(
                         videoFormat,
                         options,

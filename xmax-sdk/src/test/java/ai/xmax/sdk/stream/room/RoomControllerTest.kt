@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.stream.room
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RealtimePoint
@@ -21,6 +22,7 @@ import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.XmaxLoggerOption
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import kotlinx.coroutines.test.advanceTimeBy
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
@@ -54,7 +56,7 @@ public class RoomControllerTest {
         assertEquals(
             listOf(
                 RtcManagingCall.JoinRoom(
-                    RoomJoinConfiguration("room-id", "user-id", "room-token"),
+                    agoraRoomJoinConfiguration("room-id", "user-id", "room-token"),
                 ),
                 RtcManagingCall.LeaveRoom,
             ),
@@ -239,7 +241,7 @@ public class RoomControllerTest {
                     RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope),
                     commandScope = backgroundScope,
                 )
-                controller.join(connection().copy(provider = provider)) {}
+                controller.join(connection(provider)) {}
                 try {
                     val receive = checkNotNull(rtc.roomMessageListener)
                     receive(RemoteStream("room-id", "other-user"), signal)
@@ -314,7 +316,7 @@ public class RoomControllerTest {
                 relayMessage = { relays += it },
                 redundantSignalingEnabled = model.redundantSignalingEnabled,
             )
-            controller.join(connection().copy(provider = provider)) {}
+            controller.join(connection(provider)) {}
             val format = RealtimeVideoFormat(704, 1280, 30)
             controller.startGeneration("task", format, RealtimeContext("start")).await()
             controller.changeGenerationCondition("task", format, RealtimeContext("updated")).await()
@@ -348,7 +350,7 @@ public class RoomControllerTest {
                 relayMessage = { relays += it },
                 redundantSignalingEnabled = model.redundantSignalingEnabled,
             )
-            controller.join(connection().copy(provider = provider)) {}
+            controller.join(connection(provider)) {}
             try {
                 val format = RealtimeVideoFormat(1080, 1920, 30)
                 controller.startGeneration("task", format, RealtimeContext("start")).await()
@@ -377,12 +379,18 @@ public class RoomControllerTest {
         }
     }
 
-    private fun connection(): RealtimeSessionConnection = RealtimeSessionConnection(
-        roomId = "room-id",
-        userId = "user-id",
-        token = "room-token",
-        botName = "bot-user",
-    )
+    private fun connection(provider: RtcProvider = RtcProvider.AGORA): RealtimeSessionConnection {
+        val room = when (provider) {
+            RtcProvider.AGORA -> agoraRoomJoinConfiguration("room-id", "user-id", "room-token")
+            RtcProvider.VERTC -> RoomJoinConfiguration(
+                "room-id", "user-id", RtcJoinCredentials.VeRtc("room-token"), "volc-app",
+            )
+            RtcProvider.TRTC -> RoomJoinConfiguration(
+                "room-id", "user-id", RtcJoinCredentials.Trtc("user-sig", "map-key", null), "1600126360",
+            )
+        }
+        return RealtimeSessionConnection(room, botName = "bot-user")
+    }
 
     @Test
     public fun `receipts reject invalid senders recipients counts and stale room callbacks`() = runTest {

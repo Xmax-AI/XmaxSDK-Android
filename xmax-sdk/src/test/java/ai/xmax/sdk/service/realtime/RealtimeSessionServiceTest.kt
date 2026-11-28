@@ -11,10 +11,13 @@
 
 package ai.xmax.sdk.service.realtime
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.service.network.ApiMethod
 import ai.xmax.sdk.service.network.ApiServicing
 import java.util.concurrent.atomic.AtomicBoolean
@@ -167,9 +170,7 @@ public class RealtimeSessionServiceTest {
                 userId = "user-1",
                 status = "ACTIVE",
                 connection = RealtimeSessionConnection(
-                    roomId = "room-1",
-                    userId = "rtc-user-1",
-                    token = "token-1",
+                    room = agoraRoomJoinConfiguration("room-1", "rtc-user-1", "token-1"),
                     botName = "bot-1",
                 ),
                 closeReason = null,
@@ -196,9 +197,9 @@ public class RealtimeSessionServiceTest {
 
             val session = RealtimeSessionService(api).createSession(model)
 
-            assertEquals(RtcProvider.AGORA, session.connection?.provider)
-            assertEquals("rtc-app", session.connection?.appId)
-            assertEquals("agora-user", session.connection?.userId)
+            assertEquals(RtcProvider.AGORA, session.connection?.room?.provider)
+            assertEquals("rtc-app", session.connection?.room?.appId)
+            assertEquals("agora-user", session.connection?.room?.userId)
             assertEquals("agora-bot", session.connection?.botName)
             val body = JSONObject(api.requests.single().body!!)
             assertEquals(model.id, body.getString("model"))
@@ -220,18 +221,22 @@ public class RealtimeSessionServiceTest {
             val session = RealtimeSessionService(api, requestedProvider = provider)
                 .createSession(RealtimeModel.X2_1_FIX)
 
-            assertEquals(provider, session.connection?.provider)
-            assertEquals("room", session.connection?.roomId)
-            assertEquals(if (provider == RtcProvider.TRTC) "trtc-sig" else "token", session.connection?.token)
+            val room = checkNotNull(session.connection?.room)
+            assertEquals(provider, room.provider)
+            assertEquals("room", room.roomId)
+            val credentials = when (provider) {
+                RtcProvider.AGORA -> RtcJoinCredentials.Agora("token")
+                RtcProvider.VERTC -> RtcJoinCredentials.VeRtc("token")
+                RtcProvider.TRTC -> RtcJoinCredentials.Trtc("trtc-sig", "trtc-map-key", "business-user")
+            }
+            assertEquals(credentials, room.credentials)
             val (expectedUser, expectedBot) = when (provider) {
                 RtcProvider.AGORA -> "agora-user" to "agora-bot"
                 RtcProvider.VERTC -> "business-user" to "business-bot"
                 RtcProvider.TRTC -> "trtc-user" to "trtc-bot"
             }
-            assertEquals(expectedUser, session.connection?.userId)
+            assertEquals(expectedUser, room.userId)
             assertEquals(expectedBot, session.connection?.botName)
-            assertEquals(if (provider == RtcProvider.TRTC) "trtc-map-key" else null, session.connection?.privateMapKey)
-            assertEquals(if (provider == RtcProvider.TRTC) "business-user" else null, session.connection?.businessUserId)
             val body = JSONObject(api.requests.single().body!!)
             assertEquals(RealtimeModel.X2_1_FIX.id, body.getString("model"))
             assertEquals(provider.id, body.getString("provider"))
@@ -251,9 +256,10 @@ public class RealtimeSessionServiceTest {
         val model = RealtimeModel.X2_1_FIX
         val session = service.createSession(model)
 
-        assertEquals(RtcProvider.TRTC, session.connection?.provider)
-        assertEquals("trtc-user", session.connection?.userId)
-        assertEquals("trtc-map-key", session.connection?.privateMapKey)
+        val room = checkNotNull(session.connection?.room)
+        assertEquals(RtcProvider.TRTC, room.provider)
+        assertEquals("trtc-user", room.userId)
+        assertEquals(RtcJoinCredentials.Trtc("trtc-sig", "trtc-map-key", "business-user"), room.credentials)
         assertEquals(false, JSONObject(api.requests.single().body!!).has("provider"))
 
         credentials.remove("private_map_key_with_string_room_id")
@@ -341,12 +347,13 @@ public class RealtimeSessionServiceTest {
 
             assertEquals(
                 RealtimeSessionConnection(
-                    roomId = "volc-room",
-                    userId = if (useSessionUser) "session-user" else "volc-user",
-                    token = "volc-token",
+                    room = RoomJoinConfiguration(
+                        roomId = "volc-room",
+                        userId = if (useSessionUser) "session-user" else "volc-user",
+                        credentials = RtcJoinCredentials.VeRtc("volc-token"),
+                        appId = "volc-app",
+                    ),
                     botName = botName,
-                    appId = "volc-app",
-                    provider = RtcProvider.VERTC,
                 ),
                 session.connection,
             )
@@ -372,9 +379,7 @@ public class RealtimeSessionServiceTest {
 
         assertEquals(
             RealtimeSessionConnection(
-                roomId = "room-2",
-                userId = "rtc-user-2",
-                token = "token-2",
+                room = agoraRoomJoinConfiguration("room-2", "rtc-user-2", "token-2"),
                 botName = "bot-2",
             ),
             session.connection,

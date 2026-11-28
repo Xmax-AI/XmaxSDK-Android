@@ -13,6 +13,8 @@ package ai.xmax.sdk.media.camera
 
 import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.CameraPosition
@@ -118,7 +120,10 @@ class CameraControllerTest {
         assertTrue(rtc.calls.isEmpty())
         assertEquals(0, microphone.starts)
 
-        val connection = RealtimeSessionConnection("room", "user", "token", "bot", "volc-app", RtcProvider.VERTC)
+        val connection = RealtimeSessionConnection(
+            RoomJoinConfiguration("room", "user", RtcJoinCredentials.VeRtc("token"), "volc-app"),
+            botName = "bot",
+        )
         repeat(2) {
             media.prepareConnection(connection)
             media.startMicrophoneCapture()

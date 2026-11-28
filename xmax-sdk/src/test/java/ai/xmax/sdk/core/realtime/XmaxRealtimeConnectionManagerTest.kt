@@ -11,6 +11,8 @@
 
 package ai.xmax.sdk
 
+import ai.xmax.sdk.support.agoraRoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.media.interaction.InteractionControlling
 import ai.xmax.sdk.media.interaction.InteractionFrame
@@ -124,7 +126,10 @@ class XmaxRealtimeConnectionManagerTest {
 
     @Test
     fun `heartbeat replaces matching TRTC credentials without reopening the room`() = runTest {
-        val service = SessionServiceStub().apply { provider = RtcProvider.TRTC }
+        val credentials = RtcJoinCredentials.Trtc("user-sig", "map-key", "business-user")
+        val service = SessionServiceStub().apply {
+            room = room.copy(credentials = credentials, appId = "1600126360")
+        }
         val stream = StreamControllerStub()
         val manager = XmaxRealtimeConnectionManager(service, InteractionControllerStub(), RenderControllerStub(), stream)
         manager.connect(
@@ -139,11 +144,22 @@ class XmaxRealtimeConnectionManagerTest {
         manager.startHeartbeat(session.id)
 
         val renew = checkNotNull(service.onRenewed)
-        val updated = original.copy(token = "renewed-sig", privateMapKey = "renewed-key")
-        renew(session.copy(connection = updated.copy(roomId = "another-room")))
+        val renewedCredentials = credentials.copy(userSig = "renewed-sig", privateMapKey = "renewed-key")
+        val updated = original.copy(room = original.room.copy(credentials = renewedCredentials))
+        val otherRooms = listOf(
+            updated.room.copy(roomId = "another-room"),
+            updated.room.copy(userId = "another-user"),
+            updated.room.copy(appId = "2"),
+            updated.room.copy(credentials = RtcJoinCredentials.Agora("agora-token")),
+        )
+        for (room in otherRooms) renew(session.copy(connection = updated.copy(room = room)))
+        renew(session.copy(id = "another-session", connection = updated))
         assertEquals(original, manager.currentSession?.connection)
 
-        renew(session.copy(connection = updated))
+        renew(session.copy(connection = updated.copy(
+            room = updated.room.copy(credentials = renewedCredentials.copy(businessUserId = "another-recipient")),
+            botName = "another-bot",
+        )))
         assertEquals(updated, manager.currentSession?.connection)
         assertFalse(stream.disconnected)
         manager.disconnect()
@@ -255,7 +271,7 @@ private class SessionServiceStub(
     val heartbeatCalls = mutableListOf<Pair<String, Int>>()
     val closedSessionIds = mutableListOf<String>()
     var modelId = "model-instance-1"
-    var provider = RtcProvider.AGORA
+    var room = agoraRoomJoinConfiguration("room-id", "user-id", "room-token")
     var onRenewed: ((RealtimeSession) -> Unit)? = null
 
     override suspend fun createSession(model: RealtimeModel): RealtimeSession = RealtimeSession(
@@ -264,11 +280,8 @@ private class SessionServiceStub(
         userId = "user-id",
         status = "ACTIVE",
         connection = RealtimeSessionConnection(
-            roomId = "room-id",
-            userId = "user-id",
-            token = "room-token",
+            room = room,
             botName = "bot-id",
-            provider = provider,
         ),
         closeReason = null,
     ).also { onCreate() }

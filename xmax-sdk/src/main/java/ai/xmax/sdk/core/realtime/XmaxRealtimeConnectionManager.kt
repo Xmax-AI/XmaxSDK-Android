@@ -477,32 +477,26 @@ internal class XmaxRealtimeConnectionManager(
             sessionService.startHeartbeat(
                 sessionId = sessionId,
                 firstHeartbeatGraceSeconds = graceSeconds,
-                onRenewed = ::cacheRenewedTrtcCredentials,
+                onRenewed = ::cacheRenewedCredentials,
                 onFailure = onFailure,
             )
         }
     }
 
     /**
-     * Retains fresh credentials for the current TRTC room without interrupting native playback.
+     * Retains applicable credentials for the active room without interrupting native playback.
      *
      * @param renewed The active session returned by a successful heartbeat.
      */
-    private fun cacheRenewedTrtcCredentials(renewed: RealtimeSession) {
-        val connection = renewed.connection?.takeIf { it.provider == RtcProvider.TRTC } ?: return
+    private fun cacheRenewedCredentials(renewed: RealtimeSession) {
+        val renewedRoom = renewed.connection?.room ?: return
         synchronized(stateLock) {
             val current = activeSession?.takeIf { it.id == renewed.id } ?: return
-            val currentConnection = current.connection?.takeIf { it.provider == RtcProvider.TRTC } ?: return
-            if (currentConnection.roomId != connection.roomId || currentConnection.userId != connection.userId ||
-                currentConnection.appId != connection.appId
-            ) return
+            val connection = current.connection ?: return
+            val room = connection.room.renewedWith(renewedRoom)
+            if (room == connection.room) return
 
-            activeSession = current.copy(
-                connection = currentConnection.copy(
-                    token = connection.token,
-                    privateMapKey = connection.privateMapKey,
-                ),
-            )
+            activeSession = current.copy(connection = connection.copy(room = room))
         }
     }
 

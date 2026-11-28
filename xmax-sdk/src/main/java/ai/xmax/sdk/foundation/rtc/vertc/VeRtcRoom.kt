@@ -14,6 +14,7 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
@@ -271,12 +272,15 @@ internal class VeRtcRoom(
      */
     override fun join(
         configuration: RoomJoinConfiguration,
-    ): Int = nativeRoom.joinRoom(
-        configuration.token,
-        UserInfo.create(configuration.userId, ""),
-        true,
-        RTCRoomConfig(ChannelProfile.CHANNEL_PROFILE_COMMUNICATION, false, false, false, false),
-    )
+    ): Int {
+        val credentials = configuration.credentials as? RtcJoinCredentials.VeRtc ?: return -1
+        return nativeRoom.joinRoom(
+            credentials.token,
+            UserInfo.create(configuration.userId, ""),
+            true,
+            RTCRoomConfig(ChannelProfile.CHANNEL_PROFILE_COMMUNICATION, false, false, false, false),
+        )
+    }
 
     /**
      * Stops signaling and leaves the native RTC room.

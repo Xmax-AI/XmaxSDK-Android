@@ -11,7 +11,7 @@
 package ai.xmax.sdk.service.realtime
 
 import ai.xmax.sdk.XmaxError
-import ai.xmax.sdk.RtcProvider
+import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
 
 /**
  * An Xmax realtime generation session.
@@ -35,24 +35,12 @@ internal data class RealtimeSession(
 /**
  * The RTC connection parameters for a realtime session.
  *
- * @property roomId The RTC room identifier.
- * @property userId The room's business user identifier.
- * @property token The RTC room authentication token or TRTC UserSig.
+ * @property room The RTC room identity and provider credentials.
  * @property botName The user publishing generated results.
- * @property appId The RTC App ID, not a certificate or token; defaults to `RtcEngineManager.DEFAULT_APP_ID`.
- * @property provider The RTC provider issuing the credentials.
- * @property privateMapKey The TRTC authorization key for a string room ID, or null for other providers.
- * @property businessUserId The business recipient identifier for TRTC room signals, when available.
  */
 internal data class RealtimeSessionConnection(
-    val roomId: String,
-    val userId: String,
-    val token: String,
+    val room: RoomJoinConfiguration,
     val botName: String?,
-    val appId: String = ai.xmax.sdk.foundation.rtc.RtcEngineManager.DEFAULT_APP_ID,
-    val provider: RtcProvider = RtcProvider.AGORA,
-    val privateMapKey: String? = null,
-    val businessUserId: String? = null,
 )
 
 /**
