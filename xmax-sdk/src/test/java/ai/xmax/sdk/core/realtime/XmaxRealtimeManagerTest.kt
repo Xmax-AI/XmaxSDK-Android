@@ -1954,7 +1954,7 @@ private fun managerComponents(
     callbacks: RealtimeCallbacks = RealtimeCallbacks(dispatcher),
     mediaService: MediaServicing = MediaService(),
 ) = XmaxRealtimeFactory.assemble(
-    connectionManager = XmaxRealtimeConnectionManager(session, media, render, stream, mediaService),
+    connectionManager = XmaxRealtimeConnectionManager(session, media, render, stream, ai.xmax.sdk.stream.room.RtcManagingStub(), mediaService),
     generationManager = XmaxRealtimeGenerationManager(media, stream, render),
     errorManager = XmaxRealtimeErrorManager(dispatcher),
     mediaController = media,
@@ -2064,7 +2064,7 @@ private class MediaStub : MediaControlling {
         createError?.let { throw it }
         currentTrack!!.updateVideoFormat(videoFormat)
     }
-    override suspend fun stopConnection() {
+    override suspend fun stopMicrophoneCapture() {
         if (hasAudio) microphoneStopCount += 1
     }
     override suspend fun createLocalImageStream(

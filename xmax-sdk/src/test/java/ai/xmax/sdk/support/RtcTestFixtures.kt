@@ -10,9 +10,11 @@
 
 package ai.xmax.sdk.support
 
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.RtcProvider
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
 import ai.xmax.sdk.foundation.rtc.RtcEngineManager
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.RtcManaging
 
 /**
  * Builds an Agora room fixture with the legacy default App ID.
@@ -31,4 +33,12 @@ internal fun agoraRoomJoinConfiguration(
     userId = userId,
     credentials = RtcJoinCredentials.Agora(token),
     appId = RtcEngineManager.DEFAULT_APP_ID,
+)
+
+/**
+ * Initializes the manager with the Agora room fixture's provider and App ID.
+ */
+internal suspend fun RtcManaging.initializeAgoraForTest() = initialize(
+    RtcProvider.AGORA,
+    RtcEngineManager.DEFAULT_APP_ID,
 )

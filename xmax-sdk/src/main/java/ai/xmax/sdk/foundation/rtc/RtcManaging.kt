@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
 import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoFrame
@@ -29,8 +30,8 @@ internal interface RtcManaging {
      * @param appId The provider application ID.
      */
     suspend fun initialize(
-        provider: RtcProvider = RtcProvider.AGORA,
-        appId: String = RtcEngineManager.DEFAULT_APP_ID,
+        provider: RtcProvider,
+        appId: String,
     )
 
     /**

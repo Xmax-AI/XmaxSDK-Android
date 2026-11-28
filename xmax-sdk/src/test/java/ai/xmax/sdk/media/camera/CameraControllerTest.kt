@@ -11,10 +11,6 @@
 
 package ai.xmax.sdk.media.camera
 
-import ai.xmax.sdk.RtcProvider
-import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.CameraPosition
@@ -37,8 +33,6 @@ import ai.xmax.sdk.media.MediaController
 import ai.xmax.sdk.media.audio.MicrophoneCapture
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.service.media.MediaService
-import ai.xmax.sdk.stream.room.RtcManagingCall
-import ai.xmax.sdk.stream.room.RtcManagingStub
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -104,11 +98,10 @@ class CameraControllerTest {
 
     @Test
     fun `camera preview opens without an RTC engine and prepares custom tracks on connection`() = runTest {
-        val rtc = RtcManagingStub()
         val microphone = FakeMicrophoneCapture()
         val submittedAudio = mutableListOf<AudioFrame>()
         val controller = cameraController(microphone = microphone, audioListener = submittedAudio::add)
-        val media = MediaController(rtc, controller)
+        val media = MediaController(controller)
 
         media.createLocalCameraStream(
             RealtimeModel.X2_1.defaultCameraVideoFormat,
@@ -117,29 +110,18 @@ class CameraControllerTest {
             RealtimeCameraRotation.ROTATION_0,
         )
 
-        assertTrue(rtc.calls.isEmpty())
         assertEquals(0, microphone.starts)
 
-        val connection = RealtimeSessionConnection(
-            RoomJoinConfiguration("room", "user", RtcJoinCredentials.VeRtc("token"), "volc-app"),
-            botName = "bot",
-        )
         repeat(2) {
-            media.prepareConnection(connection)
             media.startMicrophoneCapture()
             val packet = AudioFrame(ByteArray(960), 10_000L)
             microphone.receiver?.invoke(packet)
-            media.stopConnection()
+            media.stopMicrophoneCapture()
             assertSame(packet, submittedAudio.last())
         }
 
         assertEquals(2, microphone.starts)
         assertEquals(2, microphone.stops)
-        assertEquals(2, rtc.calls.count {
-            it == RtcManagingCall.InitializeFor(RtcProvider.VERTC, "volc-app")
-        })
-        assertEquals(2, rtc.calls.count { it == RtcManagingCall.UseExternalVideoSource })
-        assertEquals(2, rtc.calls.count { it == RtcManagingCall.StartExternalAudioSource })
         assertNotNull(media.currentTrack)
         media.stopLocalStream()
         assertNull(media.currentTrack)

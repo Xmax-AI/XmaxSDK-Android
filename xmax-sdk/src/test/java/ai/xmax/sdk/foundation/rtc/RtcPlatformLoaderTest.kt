@@ -1,5 +1,5 @@
 //
-//  RtcPlatformFactoriesTest.kt
+//  RtcPlatformLoaderTest.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -21,14 +21,14 @@ import org.junit.Test
 /**
  * Verifies provider selection with only the core SDK on the classpath.
  */
-class RtcPlatformFactoriesTest {
+class RtcPlatformLoaderTest {
 
     /**
      * Agora is available without loading an adapter.
      */
     @Test
     fun acceptsBuiltInProvider() {
-        RtcPlatformFactories.requireInstalled(RtcProvider.AGORA)
+        RtcPlatformLoader.requireInstalled(RtcProvider.AGORA)
     }
 
     /**
@@ -41,7 +41,7 @@ class RtcPlatformFactoriesTest {
             RtcProvider.VERTC,
         )) {
             val error = assertThrows(XmaxError::class.java) {
-                RtcPlatformFactories.requireInstalled(provider)
+                RtcPlatformLoader.requireInstalled(provider)
             }
             assertEquals(
                 XmaxErrorCode.RTC_UNAVAILABLE,

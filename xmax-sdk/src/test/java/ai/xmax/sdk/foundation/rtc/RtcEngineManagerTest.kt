@@ -11,10 +11,13 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.AudioFrame
+import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.support.initializeAgoraForTest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,27 +36,41 @@ import org.junit.Test
 public class RtcEngineManagerTest {
     @Test
     public fun `engine leases are exclusive and queued in order`() = runTest {
-        var createCount = 0
+        val requests = mutableListOf<Pair<RtcProvider, String>>()
         var destroyCount = 0
         val manager = RtcEngineManager(
-            makeEngine = { _, _ ->
-                createCount += 1
+            makeEngine = { provider, appId ->
+                requests += provider to appId
                 EngineStub
             },
             destroyEngine = { destroyCount += 1 },
         )
-        val first = manager.acquire()
-        val secondRequest = async { manager.acquire() }
+        val first = manager.acquireAgoraForTest()
+        val secondRequest = async {
+            manager.acquire(
+                RtcProvider.TRTC,
+                "123456789",
+            )
+        }
         runCurrent()
 
         assertFalse(secondRequest.isCompleted)
-        assertEquals(1, createCount)
+        assertEquals(
+            listOf(RtcProvider.AGORA to RtcEngineManager.DEFAULT_APP_ID),
+            requests,
+        )
 
         manager.release(first)
         val second = secondRequest.await()
 
         assertNotEquals(first.id, second.id)
-        assertEquals(2, createCount)
+        assertEquals(
+            listOf(
+                RtcProvider.AGORA to RtcEngineManager.DEFAULT_APP_ID,
+                RtcProvider.TRTC to "123456789",
+            ),
+            requests,
+        )
         assertEquals(1, destroyCount)
 
         manager.release(second)
@@ -71,8 +88,8 @@ public class RtcEngineManagerTest {
             },
             destroyEngine = { destroyCount += 1 },
         )
-        val first = manager.acquire()
-        val queued = async { manager.acquire() }
+        val first = manager.acquireAgoraForTest()
+        val queued = async { manager.acquireAgoraForTest() }
         runCurrent()
 
         queued.cancel()
@@ -96,8 +113,8 @@ public class RtcEngineManagerTest {
             destroyEngine = { destroyCount += 1 },
         )
 
-        val error = expectXmaxError { manager.acquire() }
-        val lease = manager.acquire()
+        val error = expectXmaxError { manager.acquireAgoraForTest() }
+        val lease = manager.acquireAgoraForTest()
 
         assertEquals(XmaxErrorCode.RTC_ERROR, error.code)
         assertEquals("Failed to create RTC Engine", error.message)
@@ -119,8 +136,8 @@ public class RtcEngineManagerTest {
             destroyEngine = {},
         )
 
-        val error = expectXmaxError { manager.acquire() }
-        val lease = manager.acquire()
+        val error = expectXmaxError { manager.acquireAgoraForTest() }
+        val lease = manager.acquireAgoraForTest()
 
         assertEquals(XmaxErrorCode.RTC_ERROR, error.code)
         assertEquals("Failed to create RTC Engine: native failure", error.message)
@@ -135,7 +152,7 @@ public class RtcEngineManagerTest {
             makeEngine = { _, _ -> EngineStub },
             destroyEngine = { destroyCount += 1 },
         )
-        val lease = manager.acquire()
+        val lease = manager.acquireAgoraForTest()
         val staleLease = RtcEngineLease(engine = EngineStub)
 
         manager.release(staleLease)
@@ -148,9 +165,9 @@ public class RtcEngineManagerTest {
     @Test fun `native destruction failure rejects future leases without leaking mutex`() = runTest {
         var creations = 0
         val manager = RtcEngineManager({ _, _ -> creations++; EngineStub }, { error("native destroy failed") })
-        val lease = manager.acquire()
+        val lease = manager.acquireAgoraForTest()
         val failure = expectXmaxError { manager.release(lease) }
-        val retry = expectXmaxError { manager.acquire() }
+        val retry = expectXmaxError { manager.acquireAgoraForTest() }
         assertEquals(XmaxErrorCode.RTC_ERROR, failure.code)
         assertEquals(XmaxErrorCode.RTC_ERROR, retry.code)
         assertEquals(1, creations)
@@ -169,7 +186,7 @@ public class RtcEngineManagerTest {
             }
         }
         val manager = RtcManager(RtcEngineManager({ _, _ -> engine }, { destroyed.incrementAndGet(); Unit }))
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val push = async(Dispatchers.Default) { manager.useExternalVideoSource() }
         try { assertTrue(entered.await(5, TimeUnit.SECONDS)) }
         catch (error: Throwable) { release.countDown(); throw error }
@@ -183,6 +200,14 @@ public class RtcEngineManagerTest {
         withTimeout(5_000) { push.await(); close.await() }
         assertEquals(1, destroyed.get())
     }
+
+    /**
+     * Acquires a lease for the Agora test room.
+     */
+    private suspend fun RtcEngineManager.acquireAgoraForTest(): RtcEngineLease = acquire(
+        RtcProvider.AGORA,
+        RtcEngineManager.DEFAULT_APP_ID,
+    )
 
     private suspend fun expectXmaxError(block: suspend () -> Unit): XmaxError = try {
         block()
@@ -204,27 +229,6 @@ private object EngineStub : RtcPlatform {
     override fun startExternalAudioSource(): Int = 0
 
     override fun stopExternalAudioSource(): Int = 0
-
-    override fun bindRemoteVideo(
-        userId: String,
-        view: android.view.View,
-        contentMode: ai.xmax.sdk.VideoContentMode,
-    ): Int = 0
-
-    override fun unbindRemoteVideo(userId: String): Int = 0
-
-
-    override fun setRemoteAudioFrameListener(
-        streamId: String,
-        listener: ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener?,
-    ): Int = 0
-
-    override fun setRemoteVideoFrameListener(
-        streamId: String,
-        listener: ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink?,
-    ): Int = 0
-
-    override fun setRemoteAudioVolume(streamId: String, volume: Int): Int = 0
 
     override fun setEventListener(listener: RtcEventListener?) = Unit
 

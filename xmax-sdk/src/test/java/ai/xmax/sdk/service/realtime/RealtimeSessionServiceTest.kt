@@ -16,8 +16,8 @@ import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.service.network.ApiMethod
 import ai.xmax.sdk.service.network.ApiServicing
 import java.util.concurrent.atomic.AtomicBoolean

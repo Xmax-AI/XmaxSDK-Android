@@ -770,18 +770,54 @@ internal class StreamController(
                 subscribeRemoteVideo(normalizedUserId)
                 confirmRemoteStream(stream)
             } else {
-                val shouldClear = synchronized(stateLock) {
-                    state.subscribedRemoteUserIds.remove(normalizedUserId)
-                    if (state.activeRemoteStream?.userId == normalizedUserId) {
-                        state.activeRemoteStream = null
-                        true
-                    } else {
-                        false
-                    }
+                val (subscribed, shouldClear) = synchronized(stateLock) {
+                    val subscribed = state.subscribedRemoteUserIds.remove(normalizedUserId)
+                    val active = state.activeRemoteStream?.userId == normalizedUserId
+                    if (active) state.activeRemoteStream = null
+                    subscribed to active
                 }
 
-                unsubscribeRemoteAudio(normalizedUserId)
                 if (shouldClear) clearRemoteStream()
+                unsubscribeRemoteAudio(normalizedUserId)
+                if (subscribed) performCleanup(
+                    "取消订阅 RTC 远端视频失败 (Failed to Unsubscribe RTC Remote Video)",
+                ) {
+                    rtcManager.subscribeRemoteVideo(
+                        normalizedUserId,
+                        false,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Fails startup or reports a runtime error for the current result subscription.
+     *
+     * @param stream The remote stream whose subscription failed.
+     * @param error The provider's subscription failure.
+     */
+    override fun onRemoteVideoSubscriptionFailed(
+        stream: RemoteStream,
+        error: XmaxError,
+    ) {
+        eventGate.withLock {
+            val userId = stream.userId.trim()
+            val taskId = synchronized(stateLock) {
+                if (state.roomId != stream.roomId || (state.botName.isNotEmpty() && state.botName != userId) ||
+                    !state.subscribedRemoteUserIds.remove(userId)
+                ) return
+
+                state.generationWaiter?.taskId
+            }
+
+            if (taskId != null) {
+                rejectGenerationStart(
+                    taskId,
+                    error,
+                )
+            } else {
+                reportError(error)
             }
         }
     }

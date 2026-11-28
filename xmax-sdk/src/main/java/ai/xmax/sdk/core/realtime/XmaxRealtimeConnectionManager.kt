@@ -11,6 +11,7 @@
 package ai.xmax.sdk
 
 import ai.xmax.sdk.foundation.rtc.RemoteStream
+import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.media.interaction.InteractionControlling
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.service.realtime.RealtimeSession
@@ -41,6 +42,7 @@ import kotlin.math.ceil
  * @property interactionController The controller submitting interaction trajectories.
  * @property renderController The controller binding video tracks to preview views.
  * @property streamController The component managing RTC publication, subscriptions, and generation signaling.
+ * @property rtcManager The owner of the native RTC engine and room.
  * @property mediaService Model media sizing rules for transport and returned video.
  * @property nowNanos The monotonic nanosecond clock for connection startup duration.
  */
@@ -49,6 +51,7 @@ internal class XmaxRealtimeConnectionManager(
     private val interactionController: InteractionControlling,
     private val renderController: RenderControlling,
     private val streamController: StreamControlling,
+    private val rtcManager: RtcManaging,
     private val mediaService: MediaServicing = MediaService(),
     private val nowNanos: () -> Long = System::nanoTime,
 ) {
@@ -62,6 +65,11 @@ internal class XmaxRealtimeConnectionManager(
      * The mutex serializing connection and disconnection.
      */
     private val operationMutex = Mutex()
+
+    /**
+     * Whether this connection owns an acquired engine, guarded by [operationMutex].
+     */
+    private var rtcActive = false
 
     /**
      * The active server session.
@@ -381,6 +389,16 @@ internal class XmaxRealtimeConnectionManager(
                 "Session does not contain complete RTC join information",
             )
 
+            rtcManager.initialize(
+                connection.room.provider,
+                connection.room.appId,
+            )
+            rtcActive = true
+            if (publishLocalMedia) {
+                rtcManager.useExternalVideoSource()
+                if (includeLocalAudio) rtcManager.startExternalAudioSource()
+            }
+
             beforeJoin(connection)
             ensureCurrent(isCurrent)
             streamController.connect(
@@ -450,6 +468,7 @@ internal class XmaxRealtimeConnectionManager(
                     }
                 }; renderController.resetRemoteTrack(track) },
                 { streamController.disconnect() },
+                { releaseRtc() },
                 { session?.id?.let { closeSessionBestEffort(it) } },
             )
             throw XmaxError.from(error)
@@ -527,9 +546,20 @@ internal class XmaxRealtimeConnectionManager(
             { sessionService.stopHeartbeat() },
             { renderController.resetRemoteTrack(resources.remoteTrack) },
             { streamController.disconnect() },
+            { releaseRtc() },
             { resources.session?.id?.let { closeSessionBestEffort(it) } },
         )
         resources.session?.id
+    }
+
+    /**
+     * Releases this connection's engine lease once after stream and room cleanup.
+     */
+    private suspend fun releaseRtc() {
+        if (!rtcActive) return
+
+        rtcActive = false
+        rtcManager.destroy()
     }
 
     /**

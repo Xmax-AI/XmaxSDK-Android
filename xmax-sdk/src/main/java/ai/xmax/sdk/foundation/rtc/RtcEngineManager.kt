@@ -72,7 +72,7 @@ internal open class RtcEngineManager internal constructor(
         context: Context,
     ) : this(
         makeEngine = { provider, appId ->
-            RtcPlatformFactories.create(
+            RtcPlatformLoader.create(
                 provider,
                 context,
                 appId,
@@ -89,8 +89,8 @@ internal open class RtcEngineManager internal constructor(
      * @return The caller's exclusive RTC engine lease.
      */
     internal open suspend fun acquire(
-        provider: RtcProvider = RtcProvider.AGORA,
-        appId: String = DEFAULT_APP_ID,
+        provider: RtcProvider,
+        appId: String,
     ): RtcEngineLease {
         leaseMutex.lock()
         try {
@@ -173,12 +173,12 @@ internal open class RtcEngineManager internal constructor(
     }
 
     /**
-     * The default RTC engine configuration and process-wide entry point.
+     * The process-wide entry point and legacy Agora session identifier.
      */
     internal companion object {
 
         /**
-         * The App ID used by Agora realtime sessions.
+         * The App ID identifying Agora in legacy session responses without a provider.
          */
         const val DEFAULT_APP_ID: String = "5588dfe2e7874bd08ea28f4968ec2d40"
 

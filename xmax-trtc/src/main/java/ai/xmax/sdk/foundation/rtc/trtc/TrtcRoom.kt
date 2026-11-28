@@ -10,14 +10,23 @@
 
 package ai.xmax.sdk.foundation.rtc.trtc
 
+import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
+import ai.xmax.sdk.foundation.rtc.media.RtcRemoteVideoRegistration
+import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
+import android.view.TextureView
+import android.view.View
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
+import ai.xmax.sdk.foundation.rtc.room.releaseRtcRoomResources
+import ai.xmax.sdk.foundation.rtc.RtcRemoteStream
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.foundation.rtc.RemoteStream
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
-import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.stream.room.RoomMessageCodec
 import android.os.Bundle
 import com.tencent.trtc.TRTCCloud
@@ -47,6 +56,29 @@ internal class TrtcRoom(
     private val quality: () -> RtcQualityListener?,
     private val onDestroy: () -> Unit,
 ) : RtcRoom {
+
+    /**
+     * The custom remote texture renderer.
+     */
+    private val videoRenderer = TrtcRemoteVideoSink()
+
+    /**
+     * The current remote video callback, scoped to the active room.
+     */
+    private val videoRegistration = RtcRemoteVideoRegistration { streamId ->
+        // TRTC validates both formats before clearing the callback.
+        cloud.setRemoteVideoRenderListener(
+            streamId,
+            TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_I420,
+            TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_BYTE_ARRAY,
+            null,
+        )
+    }
+
+    /**
+     * The user whose audio is being observed.
+     */
+    private var audioListenerUser: String? = null
 
     /**
      * Serializes sends against room departure.
@@ -79,7 +111,7 @@ internal class TrtcRoom(
      * Receives join completion and terminal failures.
      */
     @Volatile
-    private var roomListener: ((String, Boolean, String?) -> Unit)? = null
+    private var roomListener: ((RtcRoomState) -> Unit)? = null
 
     /**
      * Paces custom commands within the server's TRTC signaling budget.
@@ -104,7 +136,7 @@ internal class TrtcRoom(
         override fun onEnterRoom(result: Long) {
             if (closed || joinConfiguration == null) return
             if (result >= 0) {
-                roomListener?.invoke(roomId, true, null)
+                roomListener?.invoke(RtcRoomState.Joined)
             } else {
                 fail("TRTC_ENTER_ROOM_FAILED ($result)")
             }
@@ -115,6 +147,13 @@ internal class TrtcRoom(
          */
         override fun onExitRoom(reason: Int) {
             fail("TRTC_EXIT_ROOM ($reason)")
+        }
+
+        /**
+         * Reports a reconnect attempt while the room remains active.
+         */
+        override fun onTryToReconnect() {
+            if (!closed && joinConfiguration != null) roomListener?.invoke(RtcRoomState.Reconnecting)
         }
 
         /**
@@ -198,7 +237,7 @@ internal class TrtcRoom(
      * Stores the room lifecycle callback before registering the native listener.
      */
     override fun setEventListener(
-        listener: (roomId: String, joined: Boolean, reason: String?) -> Unit,
+        listener: (RtcRoomState) -> Unit,
     ): Int {
         roomListener = listener
         return 0
@@ -260,29 +299,145 @@ internal class TrtcRoom(
     }
 
     /**
-     * Starts the remote decoder without a native view; rendering is handled by the custom sink.
+     * Returns this room's subscriptions and render bindings for one publisher.
+     *
+     * @param userId The remote TRTC user.
+     * @return The media operations associated with this user.
      */
-    override fun subscribeRemoteVideo(userId: String, subscribe: Boolean): Int {
-        if (subscribe) {
-            cloud.startRemoteView(userId, STREAM, null)
-        } else {
-            cloud.stopRemoteView(userId, STREAM)
+    override fun remoteStream(
+        userId: String,
+    ): RtcRemoteStream = object : RtcRemoteStream {
+        /**
+         * Starts the remote decoder without a native view; rendering is handled by the custom sink.
+         */
+        override fun subscribeVideo(
+            subscribe: Boolean,
+        ): Int {
+            if (subscribe) {
+                cloud.startRemoteView(userId, STREAM, null)
+            } else {
+                cloud.stopRemoteView(userId, STREAM)
+            }
+            return 0
         }
+
+        /**
+         * Enables playback only for the selected remote participant.
+         */
+        override fun subscribeAudio(
+            subscribe: Boolean,
+        ): Int {
+            cloud.muteRemoteAudio(userId, !subscribe)
+            return 0
+        }
+
+        /**
+         * Attaches the SDK's texture to the decoded stream.
+         */
+        override fun bindRemoteVideo(
+            view: View,
+            contentMode: VideoContentMode,
+        ): Int {
+            val texture = view as? TextureView ?: return -1
+            videoRenderer.bind(userId, texture, contentMode)
+            return 0
+        }
+
+        /**
+         * Clears display output for a remote publisher without changing its subscription.
+         */
+        override fun unbindRemoteVideo(): Int {
+            videoRenderer.unbind(userId)
+            return 0
+        }
+
+        /**
+         * Observes and renders decoded I420 pixels before the native callback returns.
+         */
+        override fun setRemoteVideoFrameListener(
+            listener: RtcRemoteVideoSink?,
+        ): Int {
+            if (listener == null) return videoRegistration.unregister(userId)
+
+            return videoRegistration.register(userId) { isActive ->
+                cloud.setRemoteVideoRenderListener(
+                    userId,
+                    TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_I420,
+                    TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_BYTE_ARRAY,
+                ) { publisher, streamType, frame ->
+                    if (isActive() && !closed && publisher == userId && streamType == STREAM) {
+                        reportRemoteVideo(
+                            userId,
+                            frame,
+                            listener,
+                        )
+                    }
+                }
+            }
+        }
+
+        /**
+         * Observes one publisher while leaving Tencent's audio playback enabled.
+         */
+        override fun setRemoteAudioFrameListener(
+            listener: RtcRemoteAudioFrameListener?,
+        ): Int {
+            return setAudioFrameListener(
+                userId,
+                listener,
+            )
+        }
+
+        /**
+         * Controls audio volume independently of publication and subscription.
+         */
+        override fun setRemoteAudioVolume(
+            volume: Int,
+        ): Int {
+            cloud.setRemoteAudioVolume(userId, volume)
+            return 0
+        }
+    }
+
+    /**
+     * Updates the native PCM callback for the selected user.
+     *
+     * @param userId The remote TRTC user.
+     * @param listener The receiver, or null to remove it.
+     * @return Zero when the receiver has been updated.
+     */
+    private fun setAudioFrameListener(
+        userId: String,
+        listener: RtcRemoteAudioFrameListener?,
+    ): Int {
+        if (listener == null && audioListenerUser != userId) return 0
+        val sink = listener?.let { TrtcRemoteAudioSink(userId, it) }
+        cloud.setAudioFrameListener(sink)
+        audioListenerUser = userId.takeIf { sink != null }
         return 0
     }
 
     /**
-     * Enables playback only for the selected remote participant.
+     * Delivers a remote frame and reports its display dimensions to current consumers.
+     *
+     * @param userId The Tencent remote publisher.
+     * @param frame The borrowed native I420 frame.
+     * @param listener The current consumer of the remote stream.
      */
-    override fun subscribeRemoteAudio(userId: String, subscribe: Boolean): Int {
-        cloud.muteRemoteAudio(userId, !subscribe)
-        return 0
+    private fun reportRemoteVideo(
+        userId: String,
+        frame: TRTCCloudDef.TRTCVideoFrame,
+        listener: RtcRemoteVideoSink,
+    ) {
+        val pixels = TrtcRemoteVideoFrame.from(frame) ?: return
+        try {
+            listener.onFrame(pixels)
+            listener.onFirstFrame(pixels.displayWidth, pixels.displayHeight)
+            videoRenderer.display(userId, pixels)
+        } catch (error: Exception) {
+            listener.onError(trtcError("TRTC remote video frame processing failed", error))
+        }
     }
-
-    /**
-     * Uses the TRTC login user as the remote stream identifier.
-     */
-    override fun resolveRemoteStreamId(userId: String): String = userId
 
     /**
      * Enqueues a complete business signal, with coalescing for queued trajectories.
@@ -307,10 +462,27 @@ internal class TrtcRoom(
      * Stops delivery and removes this room's listeners.
      */
     override fun destroy() {
+        synchronized(sendLock) { stopCallbacks() }
         try {
-            leave()
+            releaseRtcRoomResources(
+                {
+                    val result = videoRegistration.unregister()
+                    if (result < 0) throw trtcError("TRTC remote video sink removal failed: $result")
+                },
+                {
+                    audioListenerUser?.let {
+                        setAudioFrameListener(
+                            it,
+                            null,
+                        )
+                    }
+                },
+                { leave() },
+                { cloud.removeListener(listener) },
+                videoRenderer::close,
+            )
         } finally {
-            cloud.removeListener(listener)
+            videoRegistration.discard()
             roomListener = null
             onDestroy()
         }
@@ -349,7 +521,7 @@ internal class TrtcRoom(
         if (closed || joinConfiguration == null) return
         val failure = "TRTC_ROOM_FAILED ($reason)"
         XmaxLogger.rtc.error(message = { failure })
-        roomListener?.invoke(roomId, false, failure)
+        roomListener?.invoke(RtcRoomState.Failed(failure))
     }
 
     /**

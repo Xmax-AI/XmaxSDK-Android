@@ -909,7 +909,6 @@ internal class XmaxRealtimeManager(
                 publishLocalMedia = publishLocalMedia,
                 cameraWarmupMs = mediaController.cameraWarmupMs,
                 beforeJoin = { connection ->
-                    mediaController.prepareConnection(connection)
                     token.ensureCurrent()
                     streamController.setRtcProvider(connection.room.provider)
                     connectionManager.prepareQuality(
@@ -946,7 +945,7 @@ internal class XmaxRealtimeManager(
             cleanupAfterFailure(
                 error,
                 { connectionManager.disconnect() },
-                { mediaController.stopConnection() },
+                { mediaController.stopMicrophoneCapture() },
             )
             throw error
         }

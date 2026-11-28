@@ -10,7 +10,6 @@
 
 package ai.xmax.sdk.media
 
-import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.cleanupResources
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeCamera
@@ -25,7 +24,6 @@ import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.media.camera.CameraController
 import ai.xmax.sdk.media.image.ImageController
 import ai.xmax.sdk.media.interaction.InteractionController
@@ -42,9 +40,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Coordinates local media ownership and the RTC engine lifecycle.
+ * Coordinates local media ownership and capture.
  *
- * @property rtcManager The manager for configuring and releasing RTC media transports.
  * @property cameraController The local camera controller.
  * @property imageController The local image controller.
  * @property videoController The local video controller.
@@ -53,7 +50,6 @@ import kotlinx.coroutines.sync.withLock
  * @property interactionController The controller submitting interaction trajectories.
  */
 internal class MediaController(
-    private val rtcManager: RtcManaging,
     private val cameraController: CameraController,
     private val imageController: ImageController? = null,
     private val videoController: VideoController? = null,
@@ -288,30 +284,12 @@ internal class MediaController(
     }
 
     /**
-     * Prepares the session's RTC engine and external tracks after credentials are available.
-     *
-     * @param connection The credentials selecting the RTC provider and application ID.
+     * Stops microphone capture while keeping local preview available.
      */
-    override suspend fun prepareConnection(
-        connection: RealtimeSessionConnection,
-    ) = operationMutex.withLock {
-        rtcManager.initialize(connection.room.provider, connection.room.appId)
-        if (networkVideoReference == null) {
-            rtcManager.useExternalVideoSource()
-            if (hasAudio) rtcManager.startExternalAudioSource()
+    override suspend fun stopMicrophoneCapture() = operationMutex.withLock {
+        if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
+            cameraController.stopMicrophoneCapture()
         }
-    }
-
-    /**
-     * Stops session capture and releases the RTC engine while keeping local preview available.
-     */
-    override suspend fun stopConnection() = operationMutex.withLock {
-        cleanupResources(
-            { if (synchronized(stateLock) { activeSource } == LocalMediaKind.CAMERA) {
-                cameraController.stopMicrophoneCapture()
-            } },
-            { rtcManager.destroy() },
-        )
     }
 
     /**
@@ -610,7 +588,6 @@ internal class MediaController(
     ) {
         cleanupResources(
             { stopController(kind) },
-            { rtcManager.destroy() },
             { synchronized(stateLock) { activeSource = null } },
         )
     }

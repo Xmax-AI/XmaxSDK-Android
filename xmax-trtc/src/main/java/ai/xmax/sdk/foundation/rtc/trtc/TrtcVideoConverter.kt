@@ -14,7 +14,7 @@ import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration.EncoderPreference
-import ai.xmax.sdk.foundation.rtc.contiguousI420Bytes
+import ai.xmax.sdk.foundation.rtc.media.contiguousI420Bytes
 import com.tencent.trtc.TRTCCloudDef
 
 /**

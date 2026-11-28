@@ -14,7 +14,7 @@ import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
-import ai.xmax.sdk.foundation.rtc.contiguousI420Bytes
+import ai.xmax.sdk.foundation.rtc.media.contiguousI420Bytes
 import android.view.View
 import io.agora.rtc2.Constants
 import io.agora.rtc2.video.AgoraVideoFrame

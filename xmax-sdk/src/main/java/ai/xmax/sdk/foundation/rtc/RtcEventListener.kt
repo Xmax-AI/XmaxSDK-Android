@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.XmaxError
 import androidx.annotation.RestrictTo
 
 /**
@@ -39,6 +40,17 @@ public interface RtcEventListener {
         stream: RemoteStream,
         published: Boolean,
     )
+
+    /**
+     * Reports a remote video subscription rejection that the provider will not retry.
+     *
+     * @param stream The remote stream whose subscription failed.
+     * @param error The provider's subscription failure.
+     */
+    fun onRemoteVideoSubscriptionFailed(
+        stream: RemoteStream,
+        error: XmaxError,
+    ) = Unit
 
     /**
      * Receives structured task notifications from remote room users.

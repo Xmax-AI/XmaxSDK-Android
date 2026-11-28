@@ -12,7 +12,7 @@
 package ai.xmax.sdk
 
 import ai.xmax.sdk.support.agoraRoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.media.interaction.InteractionControlling
 import ai.xmax.sdk.media.interaction.InteractionFrame
@@ -21,6 +21,8 @@ import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.service.realtime.RealtimeSessionHeartbeatFailureHandler
 import ai.xmax.sdk.service.realtime.RealtimeSessionServicing
 import ai.xmax.sdk.stream.StreamControlling
+import ai.xmax.sdk.stream.room.RtcManagingCall
+import ai.xmax.sdk.stream.room.RtcManagingStub
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -44,6 +46,7 @@ class XmaxRealtimeConnectionManagerTest {
             InteractionControllerStub(),
             RenderControllerStub(),
             StreamControllerStub(),
+            RtcManagingStub(),
             nowNanos = { (sessionElapsedMs + testScheduler.currentTime) * 1_000_000L },
         )
         manager.connect(
@@ -68,6 +71,7 @@ class XmaxRealtimeConnectionManagerTest {
             InteractionControllerStub(),
             RenderControllerStub(),
             StreamControllerStub(),
+            RtcManagingStub(),
             nowNanos = { now },
         )
         suspend fun connect() {
@@ -131,7 +135,7 @@ class XmaxRealtimeConnectionManagerTest {
             room = room.copy(credentials = credentials, appId = "1600126360")
         }
         val stream = StreamControllerStub()
-        val manager = XmaxRealtimeConnectionManager(service, InteractionControllerStub(), RenderControllerStub(), stream)
+        val manager = XmaxRealtimeConnectionManager(service, InteractionControllerStub(), RenderControllerStub(), stream, RtcManagingStub())
         manager.connect(
             model = RealtimeModel.X2_1_FIX,
             videoFormat = RealtimeVideoFormat(1080, 1920, 24),
@@ -175,6 +179,7 @@ class XmaxRealtimeConnectionManagerTest {
                 InteractionControllerStub(),
                 RenderControllerStub(),
                 StreamControllerStub(),
+                RtcManagingStub(),
                 nowNanos = { now },
             )
             manager.connect(
@@ -201,6 +206,7 @@ class XmaxRealtimeConnectionManagerTest {
             InteractionControllerStub(),
             renderController,
             streamController,
+            RtcManagingStub(),
         )
 
         val remoteStream = manager.connect(
@@ -238,11 +244,13 @@ class XmaxRealtimeConnectionManagerTest {
         val streamController = StreamControllerStub(
             connectError = XmaxError(XmaxErrorCode.RTC_ERROR, "join failed"),
         )
+        val rtc = RtcManagingStub()
         val manager = XmaxRealtimeConnectionManager(
             sessionService,
             InteractionControllerStub(),
             RenderControllerStub(),
             streamController,
+            rtc,
         )
 
         val error = try {
@@ -261,6 +269,15 @@ class XmaxRealtimeConnectionManagerTest {
         assertEquals(XmaxErrorCode.RTC_ERROR, error.code)
         assertEquals(listOf("session-id"), sessionService.closedSessionIds)
         assertTrue(streamController.disconnected)
+        manager.disconnect()
+        assertEquals(
+            listOf(
+                RtcManagingCall.Initialize,
+                RtcManagingCall.UseExternalVideoSource,
+                RtcManagingCall.Destroy,
+            ),
+            rtc.calls,
+        )
     }
 }
 

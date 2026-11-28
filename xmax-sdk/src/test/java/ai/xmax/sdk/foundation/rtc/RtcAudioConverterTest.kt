@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.media.RtcAudioConverter
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode

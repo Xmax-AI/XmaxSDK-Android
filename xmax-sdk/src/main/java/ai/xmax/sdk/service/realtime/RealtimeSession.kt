@@ -11,7 +11,7 @@
 package ai.xmax.sdk.service.realtime
 
 import ai.xmax.sdk.XmaxError
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
 
 /**
  * An Xmax realtime generation session.

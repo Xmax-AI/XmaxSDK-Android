@@ -25,6 +25,8 @@ import ai.xmax.sdk.UplinkVideoStatistics
 import ai.xmax.sdk.DownlinkVideoStatistics
 import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
+import ai.xmax.sdk.XmaxError
+import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection
 import ai.xmax.sdk.stream.encoding.EncodingControlling
@@ -44,11 +46,99 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StreamControllerTest {
+
+    /**
+     * Reports the selected publisher's rejection after requesting subscription and before receiving video.
+     */
+    @Test
+    fun `result subscription failure reaches the connection error handler once`() = runTest {
+        val rtc = RtcManagingStub()
+        val failures = mutableListOf<XmaxError>()
+        val controller = StreamController(
+            rtcManager = rtc,
+            roomController = RoomController(
+                rtc,
+                RoomHeartbeat(
+                    rtc,
+                    sleeper = { awaitCancellation() },
+                    scope = backgroundScope,
+                ),
+            ),
+            encodingController = EncodingStub,
+            qualityController = QualityStub,
+            errorListener = { failures += it },
+            generationScope = backgroundScope,
+            renderDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        val connection = RealtimeSessionConnection(
+            agoraRoomJoinConfiguration(
+                "room",
+                "user",
+                "token",
+            ),
+            "bot",
+        )
+        controller.connect(
+            connection,
+            false,
+        ) {}
+        val confirmation = controller.beginGeneration(
+            "task",
+            RealtimeVideoFormat(
+                1024,
+                1920,
+                30,
+            ),
+            RealtimeContext("prompt"),
+        )
+        val stream = RemoteStream(
+            "room",
+            "bot",
+        )
+        val error = XmaxError(
+            XmaxErrorCode.RTC_ERROR,
+            "Subscription denied",
+        )
+        controller.onRemoteVideoSubscriptionFailed(
+            stream,
+            error,
+        )
+        assertTrue(failures.isEmpty())
+
+        rtc.emitRemoteVideoPublished(
+            "bot",
+            true,
+            roomId = "room",
+        )
+        confirmation.await()
+        controller.onRemoteVideoSubscriptionFailed(
+            stream.copy(roomId = "old-room"),
+            error,
+        )
+        controller.onRemoteVideoSubscriptionFailed(
+            stream.copy(userId = "other-bot"),
+            error,
+        )
+        assertTrue(failures.isEmpty())
+
+        repeat(2) {
+            controller.onRemoteVideoSubscriptionFailed(
+                stream,
+                error,
+            )
+        }
+        assertSame(
+            error,
+            failures.single(),
+        )
+        controller.disconnect()
+    }
 
     @Test
     fun `joins RTC before camera warmup finishes and publishes afterward`() = runTest {

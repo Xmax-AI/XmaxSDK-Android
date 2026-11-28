@@ -18,8 +18,6 @@ import ai.xmax.sdk.media.camera.CameraController
 import ai.xmax.sdk.media.camera.FakeCameraCapture
 import ai.xmax.sdk.media.camera.FakeMicrophoneCapture
 import ai.xmax.sdk.service.media.MediaService
-import ai.xmax.sdk.stream.room.RtcManagingCall
-import ai.xmax.sdk.stream.room.RtcManagingStub
 import android.widget.FrameLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,12 +36,11 @@ class ExternalVideoReplacementTest {
      */
     @Test fun replacementKeepsRtcUninitializedAndInvalidatesOldInput() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val rtc = RtcManagingStub()
         val service = MediaService()
         val frames = mutableListOf<VideoFrame>()
         val errors = mutableListOf<XmaxError>()
         val external = ExternalVideoController(service, frames::add, {}, errors::add)
-        val controller = MediaController(rtc, CameraController(FakeCameraCapture(), FakeMicrophoneCapture(), object : PermissionManaging {
+        val controller = MediaController(CameraController(FakeCameraCapture(), FakeMicrophoneCapture(), object : PermissionManaging {
             override suspend fun ensureCameraPermission() = error("No camera expected")
             override suspend fun ensureMicrophonePermission() = error("No microphone expected")
         }, service), externalController = external)
@@ -68,12 +65,10 @@ class ExternalVideoReplacementTest {
             assertNull(controller.currentTrack)
             assertTrue(controller.isExternalVideo)
             controller.replaceExternalVideoStream(null) { Source() }
-            assertTrue(rtc.calls.isEmpty())
         } finally {
             controller.stopLocalStream()
             Dispatchers.resetMain()
         }
-        assertEquals(1, rtc.calls.count { it == RtcManagingCall.Destroy })
     }
 
     private class Source : RealtimeExternalVideoSource {

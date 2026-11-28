@@ -21,11 +21,13 @@ import com.ss.bytertc.engine.utils.IAudioFrame
  *
  * @property room The owner identifying the current remote publication.
  * @property userId The remote publisher whose audio is being observed.
+ * @property nativeStreamId The identifier of the publication that registered this observer.
  * @property listener The receiver of independently owned audio packets.
  */
 internal class VeRtcRemoteAudioSink(
     private val room: VeRtcRoom,
     private val userId: String,
+    private val nativeStreamId: String,
     private val listener: RtcRemoteAudioFrameListener,
 ) : IAudioFrameObserver {
 
@@ -61,7 +63,12 @@ internal class VeRtcRemoteAudioSink(
         info: StreamInfo,
         frame: IAudioFrame,
     ) {
-        if (!room.isAudioStream(streamId, info, userId)) return
+        if (streamId != nativeStreamId || !room.isAudioStream(
+                streamId,
+                info,
+                userId,
+            )
+        ) return
         val sampleRate = frame.sample_rate().value()
         val channels = frame.channel().value()
         val size = frame.data_size()

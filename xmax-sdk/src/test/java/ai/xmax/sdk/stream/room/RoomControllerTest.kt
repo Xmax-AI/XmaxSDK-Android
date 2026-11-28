@@ -21,8 +21,8 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.XmaxLoggerOption
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import kotlinx.coroutines.test.advanceTimeBy
 import ai.xmax.sdk.service.realtime.RealtimeSessionConnection

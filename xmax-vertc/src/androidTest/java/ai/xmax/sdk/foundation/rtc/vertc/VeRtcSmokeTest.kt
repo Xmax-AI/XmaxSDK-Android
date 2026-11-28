@@ -72,7 +72,7 @@ class VeRtcSmokeTest {
 
             val room = checkNotNull(engine.createRoom("xmax-smoke-test"))
             try {
-                requireVeRtcSuccess(room.setEventListener { _, _, _ -> }, "setRTCRoomEventHandler")
+                requireVeRtcSuccess(room.setEventListener {}, "setRTCRoomEventHandler")
             } finally {
                 room.destroy()
             }

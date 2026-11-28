@@ -150,7 +150,7 @@ internal object XmaxRealtimeFactory {
         cleanupResources(
             { if (connection) generationManager.reset(taskId) else generationManager.stop(taskId) },
             { if (connection) connectionManager.disconnect() },
-            { if (connection) mediaController.stopConnection() },
+            { if (connection) mediaController.stopMicrophoneCapture() },
             { mediaController.setLocalAudioPreviewMuted(false) },
             { if (all) mediaController.stopLocalStream() },
         )
@@ -230,7 +230,6 @@ internal object XmaxRealtimeFactory {
             remoteStreamListener = renderController::setRemoteStream,
         )
         val mediaController: MediaControlling = MediaController(
-            rtcManager = rtcManager,
             cameraController = CameraController(
                 camera = Camera2Capture(context.applicationContext),
                 microphone = AudioRecordCapture(context.applicationContext),
@@ -289,6 +288,7 @@ internal object XmaxRealtimeFactory {
             interactionController = mediaController,
             renderController = renderController,
             streamController = streamController,
+            rtcManager = rtcManager,
             mediaService = mediaService,
         )
         val generationManager = XmaxRealtimeGenerationManager(

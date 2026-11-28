@@ -16,16 +16,18 @@ import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
-import ai.xmax.sdk.foundation.rtc.RtcAudioConverter
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.media.RtcAudioConverter
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcPlatform
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
-import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
+import ai.xmax.sdk.foundation.rtc.RtcRemoteStream
 import ai.xmax.sdk.foundation.rtc.RtcStatsLogger
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import ai.xmax.sdk.stream.room.RoomMessageCodec
@@ -117,16 +119,6 @@ private class AgoraRtcPlatform(
     private val activeRoom = AtomicReference<AgoraRoom?>()
 
     /**
-     * Remote frame receivers and their fixed rendering-clock offsets, keyed by user identifier.
-     */
-    private val frameSinks = ConcurrentHashMap<String, Pair<RtcRemoteVideoSink, Long>>()
-
-    /**
-     * Remote PCM receivers keyed by publisher identifier.
-     */
-    private val audioSinks = ConcurrentHashMap<String, RtcRemoteAudioFrameListener>()
-
-    /**
      * Whether external video input is enabled.
      */
     private var externalVideo = false
@@ -169,7 +161,7 @@ private class AgoraRtcPlatform(
                 engine.registerAudioFrameObserver(
                     AgoraRtcRemoteAudioSink { channelId, uid ->
                         val room = activeRoom.get()?.takeIf { !it.closed && it.roomId == channelId }
-                        room?.let { audioSinks[it.userId(uid)] }
+                        room?.let { it.audioSinks[uid] }
                     },
                 ),
                 "registerAudioFrameObserver",
@@ -275,7 +267,7 @@ private class AgoraRtcPlatform(
                             frame: io.agora.base.VideoFrame,
                         ): Boolean {
                             val room = activeRoom.get()?.takeIf { !it.closed && it.roomId == channel } ?: return true
-                            val (sink, renderClockOffsetUs) = frameSinks[room.userId(uid)] ?: return true
+                            val (sink, renderClockOffsetUs) = room.frameSinks[uid] ?: return true
 
                             try {
                                 sink.onFrame(AgoraRemoteVideoFrame(frame, renderClockOffsetUs))
@@ -428,107 +420,6 @@ private class AgoraRtcPlatform(
     }
 
     /**
-     * Binds a remote user's video to a view with the requested scaling mode.
-     *
-     * @param userId The room's business user identifier.
-     * @param view The view to bind or unbind.
-     * @param contentMode Aspect-preserving fit or fill scaling.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    override fun bindRemoteVideo(
-        userId: String,
-        view: View,
-        contentMode: VideoContentMode,
-    ): Int {
-        val room = requireNotNull(activeRoom.get())
-        return engine.setupRemoteVideoEx(
-            AgoraRtcVideoConverter.makeCanvas(
-                view,
-                contentMode,
-                room.uid(userId),
-            ),
-            room.connection(),
-        )
-    }
-
-    /**
-     * Unbinds a remote user's video view.
-     *
-     * @param userId The room's business user identifier.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    override fun unbindRemoteVideo(
-        userId: String,
-    ): Int {
-        val room = activeRoom.get() ?: return 0
-        return engine.setupRemoteVideoEx(
-            AgoraRtcVideoConverter.makeCanvas(
-                null,
-                VideoContentMode.FILL,
-                room.uid(userId),
-            ),
-            room.connection(),
-        )
-    }
-
-    /**
-     * Replaces the frame listener for a remote stream.
-     *
-     * @param streamId The remote media stream or data channel identifier.
-     * @param listener The event listener, or null to unregister it.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    override fun setRemoteVideoFrameListener(
-        streamId: String,
-        listener: RtcRemoteVideoSink?,
-    ): Int {
-        if (listener == null) {
-            frameSinks.remove(streamId)
-        } else {
-            val beforeNs = System.nanoTime()
-            val renderTimeUs = System.currentTimeMillis() * 1_000L
-            val afterNs = System.nanoTime()
-            val nativeTimeUs = (beforeNs + (afterNs - beforeNs) / 2) / 1_000L
-            frameSinks[streamId] = listener to (renderTimeUs - nativeTimeUs)
-        }
-        return 0
-    }
-
-    /**
-     * Sets a publisher's PCM receiver without changing subscriptions or volume.
-     *
-     * @param streamId The native publisher identifier.
-     * @param listener The PCM receiver, or null to unregister it.
-     * @return Zero when the receiver has been updated.
-     */
-    override fun setRemoteAudioFrameListener(
-        streamId: String,
-        listener: RtcRemoteAudioFrameListener?,
-    ): Int {
-        if (listener == null) audioSinks.remove(streamId) else audioSinks[streamId] = listener
-        return 0
-    }
-
-    /**
-     * Sets playback volume for a remote user's audio.
-     *
-     * @param streamId The remote media stream or data channel identifier.
-     * @param volume The remote volume, from 0 to 100.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    override fun setRemoteAudioVolume(
-        streamId: String,
-        volume: Int,
-    ): Int {
-        val room = requireNotNull(activeRoom.get())
-        return engine.adjustUserPlaybackSignalVolumeEx(
-            room.uid(streamId),
-            volume,
-            room.connection(),
-        )
-    }
-
-    /**
      * Sets the RTC connection and media event listener.
      *
      * @param listener The event listener, or null to unregister it.
@@ -567,6 +458,16 @@ private class AgoraRtcPlatform(
     ) : RtcRoom {
 
         /**
+         * Remote frame receivers and their fixed clock offsets, keyed by native UID.
+         */
+        val frameSinks = ConcurrentHashMap<Int, Pair<RtcRemoteVideoSink, Long>>()
+
+        /**
+         * Remote PCM receivers keyed by native UID.
+         */
+        val audioSinks = ConcurrentHashMap<Int, RtcRemoteAudioFrameListener>()
+
+        /**
          * Whether this room is closed.
          */
         @Volatile var closed = false
@@ -590,7 +491,7 @@ private class AgoraRtcPlatform(
         /**
          * The room connection event listener.
          */
-        private var stateListener: ((String, Boolean, String?) -> Unit)? = null
+        private var stateListener: ((RtcRoomState) -> Unit)? = null
 
         /**
          * The remote user account mappings.
@@ -634,12 +535,8 @@ private class AgoraRtcPlatform(
                     }
                 }
             },
-            onFailure = {
-                if (isCurrent()) stateListener?.invoke(
-                    roomId,
-                    false,
-                    "AGORA_SEND_FAILED",
-                )
+            onFailure = { error ->
+                if (isCurrent()) stateListener?.invoke(RtcRoomState.Failed("AGORA_SEND_FAILED (${error.message})"))
             },
         )
 
@@ -765,20 +662,12 @@ private class AgoraRtcPlatform(
                     connection(),
                 )
                 if (dataStreamId < 0) {
-                    stateListener?.invoke(
-                        roomId,
-                        false,
-                        "AGORA_SEND_FAILED",
-                    )
+                    stateListener?.invoke(RtcRoomState.Failed("AGORA_SEND_FAILED ($dataStreamId)"))
                     return
                 }
 
                 joined = true
-                stateListener?.invoke(
-                    roomId,
-                    true,
-                    null,
-                )
+                stateListener?.invoke(RtcRoomState.Joined)
             }
 
             /**
@@ -933,22 +822,17 @@ private class AgoraRtcPlatform(
             ) {
                 if (!isCurrent()) return
 
-                if (state == Constants.CONNECTION_STATE_FAILED) stateListener?.invoke(
-                    roomId,
-                    false,
-                    "AGORA_CONNECTION_FAILED",
-                )
+                when (state) {
+                    Constants.CONNECTION_STATE_RECONNECTING -> stateListener?.invoke(RtcRoomState.Reconnecting)
+                    Constants.CONNECTION_STATE_FAILED -> stateListener?.invoke(RtcRoomState.Failed("AGORA_CONNECTION_FAILED ($reason)"))
+                }
             }
 
             /**
              * Reports expired RTC credentials requiring a new business connection.
              */
             override fun onRequestToken() {
-                if (isCurrent()) stateListener?.invoke(
-                    roomId,
-                    false,
-                    "TOKEN_EXPIRED",
-                )
+                if (isCurrent()) stateListener?.invoke(RtcRoomState.Failed("TOKEN_EXPIRED"))
             }
 
             /**
@@ -1047,7 +931,7 @@ private class AgoraRtcPlatform(
          * @return The RTC result: nonnegative if accepted, negative on failure.
          */
         override fun setEventListener(
-            listener: (String, Boolean, String?) -> Unit,
+            listener: (RtcRoomState) -> Unit,
         ): Int {
             stateListener = listener
             return 0
@@ -1131,48 +1015,135 @@ private class AgoraRtcPlatform(
         )
 
         /**
-         * Updates remote video subscription.
+         * Binds subscriptions and rendering to a publisher in this room.
          *
-         * @param userId The room's business user identifier.
-         * @param subscribe True to subscribe, false to unsubscribe.
-         * @return The RTC result: nonnegative if accepted, negative on failure.
+         * @param userId The business account of the remote publisher.
+         * @return The media operations for this publisher.
          */
-        override fun subscribeRemoteVideo(
+        override fun remoteStream(
             userId: String,
-            subscribe: Boolean,
-        ): Int =
-            engine.muteRemoteVideoStreamEx(
-                uid(userId),
-                !subscribe,
-                connection(),
-            )
+        ): RtcRemoteStream {
+            val remoteUid = uid(userId)
+            return object : RtcRemoteStream {
 
-        /**
-         * Updates remote audio subscription.
-         *
-         * @param userId The room's business user identifier.
-         * @param subscribe True to subscribe, false to unsubscribe.
-         * @return The RTC result: nonnegative if accepted, negative on failure.
-         */
-        override fun subscribeRemoteAudio(
-            userId: String,
-            subscribe: Boolean,
-        ): Int =
-            engine.muteRemoteAudioStreamEx(
-                uid(userId),
-                !subscribe,
-                connection(),
-            )
+                /**
+                 * Updates remote video subscription.
+                 *
+                 * @param subscribe True to subscribe, false to unsubscribe.
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun subscribeVideo(
+                    subscribe: Boolean,
+                ): Int =
+                    engine.muteRemoteVideoStreamEx(
+                        remoteUid,
+                        !subscribe,
+                        connection(),
+                    )
 
-        /**
-         * Resolves the stream identifier used to subscribe to and render a remote user.
-         *
-         * @param userId The room's business user identifier.
-         * @return The remote stream identifier matching its business user account.
-         */
-        override fun resolveRemoteStreamId(
-            userId: String,
-        ) = userId
+                /**
+                 * Updates remote audio subscription.
+                 *
+                 * @param subscribe True to subscribe, false to unsubscribe.
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun subscribeAudio(
+                    subscribe: Boolean,
+                ): Int =
+                    engine.muteRemoteAudioStreamEx(
+                        remoteUid,
+                        !subscribe,
+                        connection(),
+                    )
+
+                /**
+                 * Binds a remote user's video to a view with the requested scaling mode.
+                 *
+                 * @param view The view to bind or unbind.
+                 * @param contentMode Aspect-preserving fit or fill scaling.
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun bindRemoteVideo(
+                    view: View,
+                    contentMode: VideoContentMode,
+                ): Int {
+                    return engine.setupRemoteVideoEx(
+                        AgoraRtcVideoConverter.makeCanvas(
+                            view,
+                            contentMode,
+                            remoteUid,
+                        ),
+                        connection(),
+                    )
+                }
+
+                /**
+                 * Unbinds a remote user's video view.
+                 *
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun unbindRemoteVideo(): Int {
+                    return engine.setupRemoteVideoEx(
+                        AgoraRtcVideoConverter.makeCanvas(
+                            null,
+                            VideoContentMode.FILL,
+                            remoteUid,
+                        ),
+                        connection(),
+                    )
+                }
+
+                /**
+                 * Replaces the frame listener for a remote stream.
+                 *
+                 * @param listener The event listener, or null to unregister it.
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun setRemoteVideoFrameListener(
+                    listener: RtcRemoteVideoSink?,
+                ): Int {
+                    if (listener == null) {
+                        frameSinks.remove(remoteUid)
+                    } else {
+                        val beforeNs = System.nanoTime()
+                        val renderTimeUs = System.currentTimeMillis() * 1_000L
+                        val afterNs = System.nanoTime()
+                        val nativeTimeUs = (beforeNs + (afterNs - beforeNs) / 2) / 1_000L
+                        frameSinks[remoteUid] = listener to (renderTimeUs - nativeTimeUs)
+                    }
+                    return 0
+                }
+
+                /**
+                 * Sets a publisher's PCM receiver without changing subscriptions or volume.
+                 *
+                 * @param listener The PCM receiver, or null to unregister it.
+                 * @return Zero when the receiver has been updated.
+                 */
+                override fun setRemoteAudioFrameListener(
+                    listener: RtcRemoteAudioFrameListener?,
+                ): Int {
+                    if (listener == null) audioSinks.remove(remoteUid) else audioSinks[remoteUid] = listener
+                    return 0
+                }
+
+                /**
+                 * Sets playback volume for a remote user's audio.
+                 *
+                 * @param volume The remote volume, from 0 to 100.
+                 * @return The RTC result: nonnegative if accepted, negative on failure.
+                 */
+                override fun setRemoteAudioVolume(
+                    volume: Int,
+                ): Int {
+                    return engine.adjustUserPlaybackSignalVolumeEx(
+                        remoteUid,
+                        volume,
+                        connection(),
+                    )
+                }
+            }
+        }
 
         /**
          * Sends a message to the current RTC room.

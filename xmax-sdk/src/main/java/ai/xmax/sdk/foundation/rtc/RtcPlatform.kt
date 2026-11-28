@@ -10,12 +10,12 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.AudioFrame
-import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
-import android.view.View
+import ai.xmax.sdk.XmaxError
+import ai.xmax.sdk.XmaxErrorCode
 import androidx.annotation.RestrictTo
-import kotlinx.coroutines.Deferred
 
 /**
  * An engine interface separate from connection waits, timeouts, and leases.
@@ -80,66 +80,6 @@ public interface RtcPlatform {
     fun stopExternalAudioSource(): Int
 
     /**
-     * Binds a remote user's video to a view with the requested scaling mode.
-     *
-     * @param userId The room's business user identifier.
-     * @param view The view to bind or unbind.
-     * @param contentMode Aspect-preserving fit or fill scaling.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun bindRemoteVideo(
-        userId: String,
-        view: View,
-        contentMode: VideoContentMode,
-    ): Int
-
-    /**
-     * Unbinds a remote user's video view.
-     *
-     * @param userId The room's business user identifier.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun unbindRemoteVideo(
-        userId: String,
-    ): Int
-
-    /**
-     * Replaces the frame listener for a remote stream.
-     *
-     * @param streamId The remote media stream or data channel identifier.
-     * @param listener The event listener, or null to unregister it.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun setRemoteVideoFrameListener(
-        streamId: String,
-        listener: RtcRemoteVideoSink?,
-    ): Int
-
-    /**
-     * Observes a remote publisher's PCM before user mixing without changing playback.
-     *
-     * @param streamId The remote publisher identifier.
-     * @param listener The PCM receiver, or null to unregister it.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun setRemoteAudioFrameListener(
-        streamId: String,
-        listener: RtcRemoteAudioFrameListener?,
-    ): Int
-
-    /**
-     * Sets playback volume for a remote user's audio.
-     *
-     * @param streamId The remote media stream or data channel identifier.
-     * @param volume The remote volume, from 0 to 100.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun setRemoteAudioVolume(
-        streamId: String,
-        volume: Int,
-    ): Int
-
-    /**
      * Sets the RTC connection and media event listener.
      *
      * @param listener The event listener, or null to unregister it.
@@ -169,127 +109,41 @@ public interface RtcPlatform {
 }
 
 /**
- * The room capabilities abstracted from the RTC vendor.
+ * Creates an SDK error describing an RTC failure.
+ *
+ * @param message The message to send or log.
  */
-@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-public interface RtcRoom {
+internal fun rtcError(
+    message: String,
+): XmaxError = XmaxError(
+    code = XmaxErrorCode.RTC_ERROR,
+    message = message,
+)
 
-    /**
-     * Replaces the RTC room or engine event listener.
-     *
-     * @param listener The event listener.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun setEventListener(
-        listener: (
-            roomId: String,
-            joined: Boolean,
-            reason: String?,
-        ) -> Unit,
-    ): Int
+/**
+ * Creates an operation error with an RTC result code.
+ *
+ * @param operation The RTC operation name.
+ * @param result The RTC status or error code.
+ */
+internal fun rtcResultError(
+    operation: String,
+    result: Number,
+): XmaxError = rtcError(
+    "RTC $operation failed: $result",
+)
 
-    /**
-     * Joins the RTC room with a business user account.
-     *
-     * @param configuration The room, user account, App ID, and room token.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun join(
-        configuration: RoomJoinConfiguration,
-    ): Int
-
-    /**
-     * Leaves the current RTC room.
-     *
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun leave(): Int
-
-    /**
-     * Updates local video publication according to the publish flag.
-     *
-     * @param publish True to publish media, false to unpublish it.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun publishLocalVideo(
-        publish: Boolean,
-    ): Int
-
-    /**
-     * Updates local audio publication according to the publish flag.
-     *
-     * @param publish True to publish media, false to unpublish it.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun publishLocalAudio(
-        publish: Boolean,
-    ): Int
-
-    /**
-     * Updates remote video subscription.
-     *
-     * @param userId The room's business user identifier.
-     * @param subscribe True to subscribe, false to unsubscribe.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun subscribeRemoteVideo(
-        userId: String,
-        subscribe: Boolean,
-    ): Int
-
-    /**
-     * Updates remote audio subscription.
-     *
-     * @param userId The room's business user identifier.
-     * @param subscribe True to subscribe, false to unsubscribe.
-     * @return The RTC result: nonnegative if accepted, negative on failure.
-     */
-    fun subscribeRemoteAudio(
-        userId: String,
-        subscribe: Boolean,
-    ): Int
-
-    /**
-     * Resolves the stream identifier used to subscribe to and render a remote user.
-     *
-     * @param userId The room's business user identifier.
-     * @return The stream identifier for remote subscription and rendering.
-     */
-    fun resolveRemoteStreamId(
-        userId: String,
-    ): String
-
-    /**
-     * Sends a message to the current RTC room.
-     *
-     * @param message The message to send or log.
-     * @param replacingPendingMessage The coalescing key; retains only the latest unsent message for the same
-     * key.
-     * @param reportFailure Whether asynchronous send failure is reported as a room failure.
-     * @return The complete send result; cancelling it discards remaining unsent packets.
-     */
-    fun sendRoomMessage(
-        message: String,
-        replacingPendingMessage: String? = null,
-        reportFailure: Boolean = true,
-    ): Deferred<Unit>
-
-    /**
-     * Discards coalescible signals that have not started sending.
-     *
-     * @param key The coalescing key to discard, or null for all coalescible signals.
-     */
-    fun discardPendingMessages(
-        key: String? = null,
-    )
-
-    /**
-     * Waits for queued signals to reach RTC, throwing if the room leaves or sending fails.
-     */
-    suspend fun awaitPendingMessages() = Unit
-
-    /**
-     * Destroys the room and releases listeners and asynchronous tasks.
-     */
-    fun destroy()
-}
+/**
+ * Creates an RTC operation error with an underlying exception.
+ *
+ * @param operation The RTC operation name.
+ * @param cause The underlying exception that caused this error.
+ */
+internal fun rtcOperationError(
+    operation: String,
+    cause: Throwable,
+): XmaxError = XmaxError(
+    code = XmaxErrorCode.RTC_ERROR,
+    message = "RTC $operation failed: ${cause.message ?: cause.javaClass.simpleName}",
+    cause = cause,
+)

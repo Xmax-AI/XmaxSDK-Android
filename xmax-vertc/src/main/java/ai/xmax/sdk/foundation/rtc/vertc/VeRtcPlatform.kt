@@ -11,34 +11,27 @@
 package ai.xmax.sdk.foundation.rtc.vertc
 
 import ai.xmax.sdk.AudioFrame
-import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
-import ai.xmax.sdk.foundation.rtc.RtcAudioConverter
+import ai.xmax.sdk.foundation.rtc.media.RtcAudioConverter
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcPlatform
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
-import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
-import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
-import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import android.content.Context
 import android.os.SystemClock
-import android.view.View
-import com.ss.bytertc.engine.IAudioFrameObserver
 import com.ss.bytertc.engine.RTCEngine
 import com.ss.bytertc.engine.data.AudioChannel
 import com.ss.bytertc.engine.data.AudioFormat
-import com.ss.bytertc.engine.data.AudioFrameCallbackMethod
 import com.ss.bytertc.engine.data.AudioRoute
 import com.ss.bytertc.engine.data.AudioSampleRate
 import com.ss.bytertc.engine.data.AudioSourceType
 import com.ss.bytertc.engine.data.EngineConfig
 import com.ss.bytertc.engine.data.ReturnStatus
 import com.ss.bytertc.engine.data.StreamInfo
-import com.ss.bytertc.engine.data.VideoPixelFormat
 import com.ss.bytertc.engine.data.VideoSourceType
 import com.ss.bytertc.engine.handler.IRTCEngineEventHandler
 import com.ss.bytertc.engine.type.ConnectionState
@@ -46,11 +39,6 @@ import com.ss.bytertc.engine.type.PerformanceAlarmMode
 import com.ss.bytertc.engine.type.PerformanceAlarmReason
 import com.ss.bytertc.engine.type.SourceWantedData
 import com.ss.bytertc.engine.utils.AudioFrame as VeRtcAudioFrame
-import com.ss.bytertc.engine.video.IVideoFrame
-import com.ss.bytertc.engine.video.IVideoSink
-import com.ss.bytertc.engine.video.RemoteVideoSinkConfig
-import com.ss.bytertc.engine.video.RemoteVideoSinkPosition
-import com.ss.bytertc.engine.video.VideoApplyRotation
 import java.nio.ByteBuffer
 
 /**
@@ -106,33 +94,6 @@ internal class VeRtcPlatform(
      */
     @Volatile
     private var quality: RtcQualityListener? = null
-
-    /**
-     * The active observer of one remote user's PCM.
-     */
-    @Volatile
-    private var audioObserver: IAudioFrameObserver? = null
-
-    /**
-     * The user and native stream currently bound to the rendering canvas.
-     */
-    @Volatile
-    private var canvasBinding: Pair<String, String>? = null
-
-    /**
-     * The user and native stream currently bound to the decoded frame sink.
-     */
-    @Volatile
-    private var sinkBinding: Pair<String, String>? = null
-
-    /**
-     * The native callback for I420 frames after VeRTC postprocessing.
-     */
-    private val videoSinkConfig = RemoteVideoSinkConfig().apply {
-        position = RemoteVideoSinkPosition.AFTER_POST_PROCESS
-        pixelFormat = VideoPixelFormat.I420
-        applyRotation = VideoApplyRotation.DEGREE_0
-    }
 
     /**
      * Retains the native callback handler until engine destruction completes.
@@ -213,7 +174,13 @@ internal class VeRtcPlatform(
     /**
      * Releases the native singleton once the room has left.
      */
-    override fun destroyEngine() = RTCEngine.destroyRTCEngine()
+    override fun destroyEngine() {
+        try {
+            activeRoom?.destroy()
+        } finally {
+            RTCEngine.destroyRTCEngine()
+        }
+    }
 
     /**
      * Sets the configured dimensions, frame rate, bitrate bounds, and degradation preference.
@@ -277,120 +244,6 @@ internal class VeRtcPlatform(
         engine.setAudioSourceType(AudioSourceType.AUDIO_SOURCE_TYPE_INTERNAL)
 
     /**
-     * Binds the native renderer to the current video stream using aspect-preserving scaling.
-     */
-    override fun bindRemoteVideo(
-        userId: String,
-        view: View,
-        contentMode: VideoContentMode,
-    ): Int {
-        val streamId = activeRoom?.nativeStreamId(userId) ?: return -1
-        val canvas = VeRtcVideoConverter.makeCanvas(view, contentMode)
-        return engine.setRemoteVideoCanvas(streamId, canvas).also { result ->
-            if (result >= 0) canvasBinding = userId to streamId
-        }
-    }
-
-    /**
-     * Clears the native rendering canvas.
-     */
-    override fun unbindRemoteVideo(
-        userId: String,
-    ): Int {
-        val (_, streamId) = canvasBinding?.takeIf { it.first == userId } ?: return 0
-        canvasBinding = null
-        return engine.setRemoteVideoCanvas(streamId, null)
-    }
-
-    /**
-     * Observes decoded I420 frames after postprocessing.
-     */
-    override fun setRemoteVideoFrameListener(
-        streamId: String,
-        listener: RtcRemoteVideoSink?,
-    ): Int {
-        if (listener == null) {
-            val (_, nativeStreamId) = sinkBinding?.takeIf { it.first == streamId } ?: return 0
-            sinkBinding = null
-            return engine.setRemoteVideoSink(nativeStreamId, null, videoSinkConfig)
-        }
-        val room = activeRoom ?: return -1
-        val nativeStreamId = room.nativeStreamId(streamId) ?: return -1
-        val sink = object : IVideoSink {
-            /**
-             * Delivers a borrowed native frame and reports its orientation-correct dimensions.
-             */
-            override fun onFrame(
-                frame: IVideoFrame,
-            ) {
-                if (activeRoom !== room || room.nativeStreamId(streamId) != nativeStreamId ||
-                    frame.pixelFormat() != VideoPixelFormat.I420 || frame.width() <= 0 || frame.height() <= 0
-                ) return
-
-                try {
-                    val remoteFrame = VeRtcRemoteVideoFrame(frame)
-                    listener.onFrame(remoteFrame)
-                    listener.onFirstFrame(remoteFrame.displayWidth, remoteFrame.displayHeight)
-                } catch (error: Exception) {
-                    listener.onError(
-                        XmaxError(XmaxErrorCode.RTC_ERROR, "Volcengine remote video frame processing failed", cause = error),
-                    )
-                }
-            }
-
-            /**
-             * Reports zero custom rendering time because the frame callback only observes.
-             */
-            override fun getRenderElapse(): Int = 0
-        }
-        return engine.setRemoteVideoSink(nativeStreamId, sink, videoSinkConfig).also { result ->
-            if (result >= 0) sinkBinding = streamId to nativeStreamId
-        }
-    }
-
-    /**
-     * Observes one publisher's decoded PCM while leaving audio playback enabled.
-     */
-    override fun setRemoteAudioFrameListener(
-        streamId: String,
-        listener: RtcRemoteAudioFrameListener?,
-    ): Int {
-        val method = AudioFrameCallbackMethod.AUDIO_FRAME_CALLBACK_REMOTE_USER
-        if (listener == null) {
-            val disabled = engine.disableAudioFrameCallback(method)
-            val unregistered = engine.registerAudioFrameObserver(null)
-            audioObserver = null
-            return if (disabled < 0) disabled else unregistered
-        }
-
-        val room = activeRoom ?: return -1
-        val observer = VeRtcRemoteAudioSink(room, streamId, listener)
-        val registered = engine.registerAudioFrameObserver(observer)
-        if (registered < 0) return registered
-        audioObserver = observer
-        val enabled = engine.enableAudioFrameCallback(
-            method,
-            AudioFormat(AudioSampleRate.AUDIO_SAMPLE_RATE_48000, AudioChannel.AUDIO_CHANNEL_MONO),
-        )
-        if (enabled < 0) {
-            engine.registerAudioFrameObserver(null)
-            audioObserver = null
-        }
-        return enabled
-    }
-
-    /**
-     * Sets the remote speaker volume using the user's current audio stream ID.
-     */
-    override fun setRemoteAudioVolume(
-        streamId: String,
-        volume: Int,
-    ): Int {
-        val nativeStreamId = activeRoom?.nativeStreamId(streamId) ?: return -1
-        return engine.setRemoteAudioPlaybackVolume(nativeStreamId, volume)
-    }
-
-    /**
      * Replaces the RTC media and signaling receiver.
      */
     override fun setEventListener(listener: RtcEventListener?) {
@@ -415,12 +268,11 @@ internal class VeRtcPlatform(
         return VeRtcRoom(
             roomId = roomId,
             nativeRoom = room,
+            engine = engine,
             events = { events },
             quality = { quality },
             onDestroy = {
                 activeRoom = null
-                canvasBinding = null
-                sinkBinding = null
             },
         ).also { activeRoom = it }
     }

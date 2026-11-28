@@ -11,7 +11,6 @@
 package ai.xmax.sdk.foundation.rtc.trtc
 
 import ai.xmax.sdk.AudioFrame
-import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
@@ -19,13 +18,9 @@ import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcPlatform
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
-import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
-import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
-import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import android.content.Context
-import android.view.TextureView
-import android.view.View
 import com.tencent.trtc.TRTCCloud
 import com.tencent.trtc.TRTCCloudDef
 
@@ -53,11 +48,6 @@ internal class TrtcPlatform(
 ) : RtcPlatform {
 
     /**
-     * The custom remote texture renderer.
-     */
-    private val videoRenderer = TrtcRemoteVideoSink()
-
-    /**
      * The native PTS offset from the SDK monotonic capture clock.
      */
     private val ptsOffset by lazy {
@@ -83,24 +73,12 @@ internal class TrtcPlatform(
     private var quality: RtcQualityListener? = null
 
     /**
-     * The current remote video callback, scoped to the active room.
-     */
-    @Volatile
-    private var videoListener: Pair<String, RtcRemoteVideoSink>? = null
-
-    /**
-     * The user whose audio is being observed.
-     */
-    private var audioListenerUser: String? = null
-
-    /**
-     * Releases room callbacks, the custom renderer, and the native engine.
+     * Releases the room and then the native engine.
      */
     override fun destroyEngine() {
         try {
             activeRoom?.destroy()
         } finally {
-            videoRenderer.close()
             TRTCCloud.destroySharedInstance()
         }
     }
@@ -168,76 +146,6 @@ internal class TrtcPlatform(
     }
 
     /**
-     * Attaches the SDK's texture to the decoded stream.
-     */
-    override fun bindRemoteVideo(userId: String, view: View, contentMode: VideoContentMode): Int {
-        val texture = view as? TextureView ?: return -1
-        videoRenderer.bind(userId, texture, contentMode)
-        return 0
-    }
-
-    /**
-     * Clears display output for a remote publisher without changing its subscription.
-     */
-    override fun unbindRemoteVideo(userId: String): Int {
-        videoRenderer.unbind(userId)
-        return 0
-    }
-
-    /**
-     * Observes and renders decoded I420 pixels before the native callback returns.
-     */
-    override fun setRemoteVideoFrameListener(streamId: String, listener: RtcRemoteVideoSink?): Int {
-        if (listener == null) {
-            if (videoListener?.first != streamId) return 0
-            videoListener = null
-            // TRTC validates both formats before clearing the callback.
-            return cloud.setRemoteVideoRenderListener(
-                streamId,
-                TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_I420,
-                TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_BYTE_ARRAY,
-                null,
-            )
-        }
-
-        val room = activeRoom ?: return -1
-        val registration = streamId to listener
-        videoListener = registration
-        return cloud.setRemoteVideoRenderListener(
-            streamId,
-            TRTCCloudDef.TRTC_VIDEO_PIXEL_FORMAT_I420,
-            TRTCCloudDef.TRTC_VIDEO_BUFFER_TYPE_BYTE_ARRAY,
-        ) { userId, streamType, frame ->
-            if (activeRoom === room && videoListener === registration && userId == streamId &&
-                streamType == TrtcRoom.STREAM
-            ) {
-                reportRemoteVideo(userId, frame, listener)
-            }
-        }.also { result ->
-            if (result < 0 && videoListener === registration) videoListener = null
-        }
-    }
-
-    /**
-     * Observes one publisher while leaving Tencent's audio playback enabled.
-     */
-    override fun setRemoteAudioFrameListener(streamId: String, listener: RtcRemoteAudioFrameListener?): Int {
-        if (listener == null && audioListenerUser != streamId) return 0
-        val sink = listener?.let { TrtcRemoteAudioSink(streamId, it) }
-        cloud.setAudioFrameListener(sink)
-        audioListenerUser = streamId.takeIf { sink != null }
-        return 0
-    }
-
-    /**
-     * Controls audio volume independently of publication and subscription.
-     */
-    override fun setRemoteAudioVolume(streamId: String, volume: Int): Int {
-        cloud.setRemoteAudioVolume(streamId, volume)
-        return 0
-    }
-
-    /**
      * Sets the active lease's event listener.
      */
     override fun setEventListener(listener: RtcEventListener?) {
@@ -263,33 +171,8 @@ internal class TrtcPlatform(
             quality = { quality },
             onDestroy = {
                 activeRoom = null
-                videoRenderer.unbind()
-                videoListener?.let { setRemoteVideoFrameListener(it.first, null) }
-                audioListenerUser?.let { setRemoteAudioFrameListener(it, null) }
             },
         ).also { activeRoom = it }
-    }
-
-    /**
-     * Delivers a remote frame and reports its display dimensions to current consumers.
-     *
-     * @param userId The Tencent remote publisher.
-     * @param frame The borrowed native I420 frame.
-     * @param listener The current consumer of the remote stream.
-     */
-    private fun reportRemoteVideo(
-        userId: String,
-        frame: TRTCCloudDef.TRTCVideoFrame,
-        listener: RtcRemoteVideoSink,
-    ) {
-        val pixels = TrtcRemoteVideoFrame.from(frame) ?: return
-        try {
-            listener.onFrame(pixels)
-            listener.onFirstFrame(pixels.displayWidth, pixels.displayHeight)
-            videoRenderer.display(userId, pixels)
-        } catch (error: Exception) {
-            listener.onError(trtcError("TRTC remote video frame processing failed", error))
-        }
     }
 
     /**

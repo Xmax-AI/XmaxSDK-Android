@@ -10,21 +10,43 @@
 
 package ai.xmax.sdk.foundation.rtc.vertc
 
+import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
+import ai.xmax.sdk.foundation.rtc.media.RtcRemoteVideoRegistration
+import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
+import android.view.View
+import com.ss.bytertc.engine.IAudioFrameObserver
+import com.ss.bytertc.engine.video.IVideoFrame
+import com.ss.bytertc.engine.video.IVideoSink
+import com.ss.bytertc.engine.video.RemoteVideoSinkConfig
+import com.ss.bytertc.engine.video.RemoteVideoSinkPosition
+import com.ss.bytertc.engine.video.VideoApplyRotation
+import com.ss.bytertc.engine.data.VideoPixelFormat
+import com.ss.bytertc.engine.data.AudioFrameCallbackMethod
+import com.ss.bytertc.engine.RTCEngine
+import com.ss.bytertc.engine.data.AudioChannel
+import com.ss.bytertc.engine.data.AudioFormat
+import com.ss.bytertc.engine.data.AudioSampleRate
+import ai.xmax.sdk.foundation.rtc.RtcRemoteStream
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
+import ai.xmax.sdk.foundation.rtc.room.releaseRtcRoomResources
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.RemoteStream
-import ai.xmax.sdk.foundation.rtc.RoomJoinConfiguration
-import ai.xmax.sdk.foundation.rtc.RtcJoinCredentials
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
-import ai.xmax.sdk.foundation.rtc.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import com.ss.bytertc.engine.RTCRoom
 import com.ss.bytertc.engine.RTCRoomConfig
 import com.ss.bytertc.engine.UserInfo
 import com.ss.bytertc.engine.data.PublishState
 import com.ss.bytertc.engine.data.PublishStateChangeReason
 import com.ss.bytertc.engine.data.StreamInfo
+import com.ss.bytertc.engine.data.SubscribeState
+import com.ss.bytertc.engine.data.SubscribeStateChangeReason
 import com.ss.bytertc.engine.handler.IRTCRoomEventHandler
 import com.ss.bytertc.engine.type.ChannelProfile
 import com.ss.bytertc.engine.type.LocalStreamStats
@@ -45,6 +67,7 @@ import kotlinx.coroutines.cancel
  *
  * @property roomId The RTC room identifier.
  * @property nativeRoom The native room owned by this adapter.
+ * @property engine The engine providing frame and rendering operations for this room.
  * @property events The current media and signaling receiver.
  * @property quality The current network and media statistics receiver.
  * @property onDestroy The callback clearing engine ownership after teardown.
@@ -52,10 +75,43 @@ import kotlinx.coroutines.cancel
 internal class VeRtcRoom(
     private val roomId: String,
     private val nativeRoom: RTCRoom,
+    private val engine: RTCEngine,
     private val events: () -> RtcEventListener?,
     private val quality: () -> RtcQualityListener?,
     private val onDestroy: () -> Unit,
 ) : RtcRoom {
+
+    /**
+     * The active observer of one remote user's PCM.
+     */
+    @Volatile
+    private var audioObserver: Pair<String, IAudioFrameObserver>? = null
+
+    /**
+     * The native stream currently bound to the rendering canvas.
+     */
+    @Volatile
+    private var canvasStreamId: String? = null
+
+    /**
+     * The native callback for I420 frames after VeRTC postprocessing.
+     */
+    private val videoSinkConfig = RemoteVideoSinkConfig().apply {
+        position = RemoteVideoSinkPosition.AFTER_POST_PROCESS
+        pixelFormat = VideoPixelFormat.I420
+        applyRotation = VideoApplyRotation.DEGREE_0
+    }
+
+    /**
+     * The current remote frame sink and its native stream ID.
+     */
+    private val videoRegistration = RtcRemoteVideoRegistration { streamId ->
+        engine.setRemoteVideoSink(
+            streamId,
+            null,
+            videoSinkConfig,
+        )
+    }
 
     /**
      * The native main stream ID for each remote RTC user.
@@ -82,7 +138,7 @@ internal class VeRtcRoom(
      * The receiver completing join and reporting room failure.
      */
     @Volatile
-    private var roomListener: ((String, Boolean, String?) -> Unit)? = null
+    private var roomListener: ((RtcRoomState) -> Unit)? = null
 
     /**
      * The background scope dispatching room messages.
@@ -114,8 +170,8 @@ internal class VeRtcRoom(
         ) {
             if (closed || roomId != this@VeRtcRoom.roomId) return
             when {
-                state == RoomState.JOIN_SUCCESS -> roomListener?.invoke(roomId, true, reason.name)
-                reason == RoomStateChangeReason.RECONNECT -> Unit
+                state == RoomState.JOIN_SUCCESS -> roomListener?.invoke(RtcRoomState.Joined)
+                reason == RoomStateChangeReason.RECONNECT -> roomListener?.invoke(RtcRoomState.Reconnecting)
                 reason == RoomStateChangeReason.INVALID_TOKEN || reason == RoomStateChangeReason.TOKEN_EXPIRED ->
                     fail(reason.name)
                 else -> fail("VERTC_CONNECTION_FAILED (${reason.name})")
@@ -152,6 +208,37 @@ internal class VeRtcRoom(
             published: Boolean,
         ) {
             if (published && accepts(info) && streamId.isNotBlank()) streams.putIfAbsent(info.userId, streamId)
+        }
+
+        /**
+         * Reports a terminal subscription failure for the current published main stream.
+         *
+         * @param streamId The native stream identifier associated with the result.
+         * @param info The room and publisher information.
+         * @param state The reported subscription state.
+         * @param reason The provider's reason for the state change.
+         */
+        override fun onVideoSubscribeStateChanged(
+            streamId: String?,
+            info: StreamInfo?,
+            state: SubscribeState,
+            reason: SubscribeStateChangeReason,
+        ) {
+            if (streamId.isNullOrBlank() || info == null) return
+            val stream = resolveVideoEventStream(
+                streamId,
+                info,
+            ) ?: return
+            if (stream.userId !in videoPublishers) return
+            val error = veRtcVideoSubscriptionFailure(
+                state,
+                reason,
+            ) ?: return
+
+            events()?.onRemoteVideoSubscriptionFailed(
+                stream,
+                error,
+            )
         }
 
         /**
@@ -261,7 +348,7 @@ internal class VeRtcRoom(
      * Installs the native handler before entering the room.
      */
     override fun setEventListener(
-        listener: (String, Boolean, String?) -> Unit,
+        listener: (RtcRoomState) -> Unit,
     ): Int {
         roomListener = listener
         return nativeRoom.setRTCRoomEventHandler(handler)
@@ -301,30 +388,194 @@ internal class VeRtcRoom(
     override fun publishLocalAudio(publish: Boolean): Int = nativeRoom.publishStreamAudio(publish)
 
     /**
-     * Updates video subscription for the user's current native stream ID.
+     * Captures the current native stream so cleanup can address it after a publisher replaces it.
+     *
+     * @param userId The business user ID.
+     * @return The media operations for this particular stream binding.
      */
-    override fun subscribeRemoteVideo(
+    override fun remoteStream(
         userId: String,
-        subscribe: Boolean,
-    ): Int = streams[userId]?.let { nativeRoom.subscribeStreamVideo(it, subscribe) } ?: missingStream(subscribe)
+    ): RtcRemoteStream = RemoteMediaStream(
+        userId,
+        streams[userId],
+    )
 
     /**
-     * Updates audio subscription for the user's current native stream ID.
+     * Uses the same native stream ID for every operation on a remote publication.
+     *
+     * @property userId The business user ID.
+     * @property nativeId The native stream ID at the time the publication was resolved.
      */
-    override fun subscribeRemoteAudio(
-        userId: String,
-        subscribe: Boolean,
-    ): Int = streams[userId]?.let { nativeRoom.subscribeStreamAudio(it, subscribe) } ?: missingStream(subscribe)
+    private inner class RemoteMediaStream(
+        private val userId: String,
+        private val nativeId: String?,
+    ) : RtcRemoteStream {
+
+        /**
+         * Updates the subscription to this exact native video stream.
+         */
+        override fun subscribeVideo(
+            subscribe: Boolean,
+        ): Int = nativeId?.let {
+            nativeRoom.subscribeStreamVideo(
+                it,
+                subscribe,
+            )
+        } ?: missingStream(subscribe)
+
+        /**
+         * Updates the subscription to this exact native audio stream.
+         */
+        override fun subscribeAudio(
+            subscribe: Boolean,
+        ): Int = nativeId?.let {
+            nativeRoom.subscribeStreamAudio(
+                it,
+                subscribe,
+            )
+        } ?: missingStream(subscribe)
+
+        /**
+         * Binds the native renderer to the current video stream using aspect-preserving scaling.
+         */
+        override fun bindRemoteVideo(
+            view: View,
+            contentMode: VideoContentMode,
+        ): Int {
+            val streamId = nativeId ?: return -1
+            val canvas = VeRtcVideoConverter.makeCanvas(view, contentMode)
+            return engine.setRemoteVideoCanvas(streamId, canvas).also { result ->
+                if (result >= 0) canvasStreamId = streamId
+            }
+        }
+
+        /**
+         * Clears the native rendering canvas.
+         */
+        override fun unbindRemoteVideo(): Int {
+            val streamId = canvasStreamId?.takeIf { it == nativeId } ?: return 0
+            return engine.setRemoteVideoCanvas(
+                streamId,
+                null,
+            ).also { result ->
+                if (result >= 0) canvasStreamId = null
+            }
+        }
+
+        /**
+         * Observes decoded I420 frames after postprocessing.
+         */
+        override fun setRemoteVideoFrameListener(
+            listener: RtcRemoteVideoSink?,
+        ): Int {
+            val nativeStreamId = nativeId ?: return if (listener == null) 0 else -1
+            if (listener == null) return videoRegistration.unregister(nativeStreamId)
+
+            return videoRegistration.register(nativeStreamId) { isActive ->
+                val sink = object : IVideoSink {
+                    /**
+                     * Delivers a borrowed native frame and reports its orientation-correct dimensions.
+                     */
+                    override fun onFrame(
+                        frame: IVideoFrame,
+                    ) {
+                        if (!isActive() || closed || streams[userId] != nativeStreamId ||
+                            frame.pixelFormat() != VideoPixelFormat.I420 || frame.width() <= 0 || frame.height() <= 0
+                        ) return
+
+                        try {
+                            val remoteFrame = VeRtcRemoteVideoFrame(frame)
+                            listener.onFrame(remoteFrame)
+                            listener.onFirstFrame(
+                                remoteFrame.displayWidth,
+                                remoteFrame.displayHeight,
+                            )
+                        } catch (error: Exception) {
+                            listener.onError(
+                                XmaxError(
+                                    XmaxErrorCode.RTC_ERROR,
+                                    "Volcengine remote video frame processing failed",
+                                    cause = error,
+                                ),
+                            )
+                        }
+                    }
+
+                    /**
+                     * Reports zero custom rendering time because the frame callback only observes.
+                     */
+                    override fun getRenderElapse(): Int = 0
+                }
+
+                engine.setRemoteVideoSink(
+                    nativeStreamId,
+                    sink,
+                    videoSinkConfig,
+                )
+            }
+        }
+
+        /**
+         * Observes the publisher's decoded PCM without changing playback.
+         */
+        override fun setRemoteAudioFrameListener(
+            listener: RtcRemoteAudioFrameListener?,
+        ): Int {
+            val streamId = nativeId ?: return if (listener == null) 0 else -1
+            if (listener == null) {
+                if (audioObserver?.first != streamId) return 0
+                return clearAudioFrameObserver()
+            }
+
+            val observer = VeRtcRemoteAudioSink(
+                this@VeRtcRoom,
+                userId,
+                streamId,
+                listener,
+            )
+            val registered = engine.registerAudioFrameObserver(observer)
+            if (registered < 0) return registered
+            audioObserver = streamId to observer
+            val enabled = engine.enableAudioFrameCallback(
+                AudioFrameCallbackMethod.AUDIO_FRAME_CALLBACK_REMOTE_USER,
+                AudioFormat(
+                    AudioSampleRate.AUDIO_SAMPLE_RATE_48000,
+                    AudioChannel.AUDIO_CHANNEL_MONO,
+                ),
+            )
+            if (enabled < 0) {
+                engine.registerAudioFrameObserver(null)
+                audioObserver = null
+            }
+            return enabled
+        }
+
+        /**
+         * Sets the remote speaker volume using the user's current audio stream ID.
+         */
+        override fun setRemoteAudioVolume(
+            volume: Int,
+        ): Int {
+            val streamId = nativeId ?: return -1
+            return engine.setRemoteAudioPlaybackVolume(
+                streamId,
+                volume,
+            )
+        }
+    }
 
     /**
-     * Retains the business user ID across renderer registrations and native stream replacement.
+     * Clears this room's PCM receiver and preserves its handle if native cleanup fails.
+     *
+     * @return The first native error, or a nonnegative result if both operations succeed.
      */
-    override fun resolveRemoteStreamId(userId: String): String = userId
-
-    /**
-     * Returns the current native stream ID for a user.
-     */
-    internal fun nativeStreamId(userId: String): String? = streams[userId]
+    private fun clearAudioFrameObserver(): Int {
+        val method = AudioFrameCallbackMethod.AUDIO_FRAME_CALLBACK_REMOTE_USER
+        val disabled = engine.disableAudioFrameCallback(method)
+        val unregistered = engine.registerAudioFrameObserver(null)
+        if (disabled >= 0 && unregistered >= 0) audioObserver = null
+        return if (disabled < 0) disabled else unregistered
+    }
 
     /**
      * Filters stream events to current main video from this room.
@@ -377,8 +628,33 @@ internal class VeRtcRoom(
     override fun destroy() {
         stopCallbacks()
         try {
-            synchronized(nativeLock) { nativeRoom.destroy() }
+            releaseRtcRoomResources(
+                {
+                    requireVeRtcSuccess(
+                        videoRegistration.unregister(),
+                        "setRemoteVideoSink",
+                    )
+                },
+                {
+                    if (audioObserver != null) requireVeRtcSuccess(
+                        clearAudioFrameObserver(),
+                        "clearAudioFrameObserver",
+                    )
+                },
+                {
+                    canvasStreamId?.let { streamId ->
+                        requireVeRtcSuccess(
+                            engine.setRemoteVideoCanvas(streamId, null),
+                            "setRemoteVideoCanvas",
+                        )
+                    }
+                },
+                { synchronized(nativeLock) { nativeRoom.destroy() } },
+            )
         } finally {
+            videoRegistration.discard()
+            canvasStreamId = null
+            audioObserver = null
             streams.clear()
             videoPublishers.clear()
             roomListener = null
@@ -390,7 +666,7 @@ internal class VeRtcRoom(
      * Resumes the room state handler after a terminal error.
      */
     internal fun fail(reason: String) {
-        if (!closed) roomListener?.invoke(roomId, false, reason)
+        if (!closed) roomListener?.invoke(RtcRoomState.Failed(reason))
     }
 
     /**
@@ -448,4 +724,28 @@ internal class VeRtcRoom(
         }
         if (messageId <= 0L) throw veRtcError("sendRoomMessage", messageId)
     }
+}
+
+/**
+ * Maps terminal VeRTC video subscription rejections to an RTC error.
+ *
+ * VeRTC retries server errors and missing streams automatically.
+ *
+ * @param state The reported subscription state.
+ * @param reason The provider's reason for the state change.
+ * @return The terminal failure, or null for normal transitions and retries.
+ */
+internal fun veRtcVideoSubscriptionFailure(
+    state: SubscribeState,
+    reason: SubscribeStateChangeReason,
+): XmaxError? {
+    if (state != SubscribeState.UNSUBSCRIBED) return null
+    if (reason != SubscribeStateChangeReason.OVER_STREAM_SUBSCRIBE_LIMIT &&
+        reason != SubscribeStateChangeReason.NO_SUBSCRIBE_PERMISSION
+    ) return null
+
+    return XmaxError(
+        XmaxErrorCode.RTC_ERROR,
+        "Volcengine RTC remote video subscription failed: ${reason.name} (${reason.value()})",
+    )
 }

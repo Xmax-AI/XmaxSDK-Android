@@ -41,10 +41,11 @@ class TrtcRemoteVideoSinkTest {
                 val room = checkNotNull(engine.createRoom("sink-test"))
                 try {
                     val publisher = "test-publisher"
+                    val remote = room.remoteStream(publisher)
                     val sink = RtcRemoteVideoSink { _, _ -> }
                     repeat(2) {
-                        assertEquals(0, engine.setRemoteVideoFrameListener(publisher, sink))
-                        assertEquals(0, engine.setRemoteVideoFrameListener(publisher, null))
+                        assertEquals(0, remote.setRemoteVideoFrameListener(sink))
+                        assertEquals(0, remote.setRemoteVideoFrameListener(null))
                     }
                 } finally {
                     room.destroy()

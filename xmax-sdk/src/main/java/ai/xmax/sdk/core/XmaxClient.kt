@@ -11,7 +11,7 @@
 package ai.xmax.sdk
 
 import android.content.Context
-import ai.xmax.sdk.foundation.rtc.RtcPlatformFactories
+import ai.xmax.sdk.foundation.rtc.RtcPlatformLoader
 import ai.xmax.sdk.foundation.storage.StorageManager
 import ai.xmax.sdk.service.network.ApiService
 import ai.xmax.sdk.service.network.ApiServicing
@@ -146,7 +146,7 @@ public class XmaxClient internal constructor(
             code = XmaxErrorCode.INVALID_CONFIGURATION,
             message = "Android Context is required to create a realtime manager",
         )
-        options.provider?.let(RtcPlatformFactories::requireInstalled)
+        options.provider?.let(RtcPlatformLoader::requireInstalled)
 
         val realtimeApiService = ApiService(
             apiKey = configuration.apiKey,

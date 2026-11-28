@@ -10,12 +10,17 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
 import ai.xmax.sdk.RtcProvider
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomConnection
+import ai.xmax.sdk.foundation.rtc.room.releaseRtcRoomResources
 import ai.xmax.sdk.XmaxLogger
 import android.content.Context
 import android.view.View
@@ -26,7 +31,6 @@ import kotlin.concurrent.read
 import kotlin.concurrent.write
 import ai.xmax.sdk.cleanupResources
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import ai.xmax.sdk.cleanupAfterFailure
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -38,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -85,7 +90,7 @@ internal class RtcManager(
     /**
      * The connected room context.
      */
-    private var activeRoom: RoomContext? = null
+    private var activeRoom: RtcRoomConnection? = null
 
     /**
      * The pending room join.
@@ -106,16 +111,6 @@ internal class RtcManager(
      * The RTC network quality and statistics listener.
      */
     private var qualityListener: WeakReference<RtcQualityListener>? = null
-
-    /**
-     * The remote frame subscription registration.
-     */
-    private var remoteFrameRegistration: RemoteFrameRegistration? = null
-
-    /**
-     * The PCM receiver bound to the active room and engine lease.
-     */
-    private var remoteAudioRegistration: RemoteAudioRegistration? = null
 
     /**
      * Creates an RTC manager.
@@ -173,6 +168,31 @@ internal class RtcManager(
                                 stream,
                                 published,
                             )
+                        }
+
+                        /**
+                         * Reports subscription failures while the originating room still owns the engine.
+                         *
+                         * @param stream The remote stream whose subscription failed.
+                         * @param error The provider's subscription failure.
+                         */
+                        override fun onRemoteVideoSubscriptionFailed(
+                            stream: RemoteStream,
+                            error: XmaxError,
+                        ) {
+                            val room = synchronized(stateLock) {
+                                activeRoom?.takeIf { engineLease === lease && it.roomId == stream.roomId }
+                            } ?: return
+
+                            eventCallbackScope.launch {
+                                val listener = synchronized(stateLock) {
+                                    eventListener?.get().takeIf { activeRoom === room }
+                                }
+                                listener?.onRemoteVideoSubscriptionFailed(
+                                    stream,
+                                    error,
+                                )
+                            }
                         }
 
                         /**
@@ -237,7 +257,6 @@ internal class RtcManager(
                     lease = synchronized(stateLock) {
                         engineLease.also {
                             engineLease = null
-                            remoteFrameRegistration = null
                         }
                     }
                     lease?.engine?.setEventListener(null)
@@ -354,10 +373,12 @@ internal class RtcManager(
         view: View,
         contentMode: VideoContentMode,
     ) {
-        requireActiveRemoteStream(stream)
-        performEngineOperation("setRemoteVideoCanvas") {
+        performRemoteOperation(
+            operation = "setRemoteVideoCanvas",
+            userId = stream.userId,
+            roomId = stream.roomId,
+        ) {
             it.bindRemoteVideo(
-                stream.userId,
                 view,
                 contentMode,
             )
@@ -372,9 +393,13 @@ internal class RtcManager(
     override fun unbindRemoteVideo(
         stream: RemoteStream,
     ) {
-        performOptionalEngineOperation("setRemoteVideoCanvas") {
-            it.unbindRemoteVideo(stream.userId)
-        }
+        performRemoteOperation(
+            operation = "setRemoteVideoCanvas",
+            userId = stream.userId,
+            roomId = stream.roomId,
+            optional = true,
+            action = RtcRemoteStream::unbindRemoteVideo,
+        )
     }
 
     /**
@@ -397,17 +422,20 @@ internal class RtcManager(
         } catch (
             error: TimeoutCancellationException,
         ) {
-            currentCoroutineContext().ensureActive()
-            val timeoutError = XmaxError(
-                code = XmaxErrorCode.TIMEOUT,
-                message = "RTC join room timed out",
-                cause = error,
-            )
+            val failure = if (currentCoroutineContext().isActive) {
+                XmaxError(
+                    code = XmaxErrorCode.TIMEOUT,
+                    message = "RTC join room timed out",
+                    cause = error,
+                )
+            } else {
+                error
+            }
             cleanupPendingJoin(
                 pending.id,
-                timeoutError,
+                failure,
             )
-            throw timeoutError
+            throw failure
         } catch (
             error: CancellationException,
         ) {
@@ -478,13 +506,11 @@ internal class RtcManager(
         userId: String,
         subscribe: Boolean,
     ) {
-        val normalizedUserId = normalizeRemoteUserId(userId)
-        performRoomOperation("subscribeStreamVideo") {
-            it.subscribeRemoteVideo(
-                normalizedUserId,
-                subscribe,
-            )
-        }
+        performRemoteOperation(
+            operation = "subscribeStreamVideo",
+            userId = normalizeRemoteUserId(userId),
+            resolveCurrentPublication = subscribe,
+        ) { it.subscribeVideo(subscribe) }
     }
 
     /**
@@ -497,13 +523,10 @@ internal class RtcManager(
         userId: String,
         subscribe: Boolean,
     ) {
-        val normalizedUserId = normalizeRemoteUserId(userId)
-        performRoomOperation("subscribeStreamAudio") {
-            it.subscribeRemoteAudio(
-                normalizedUserId,
-                subscribe,
-            )
-        }
+        performRemoteOperation(
+            operation = "subscribeStreamAudio",
+            userId = normalizeRemoteUserId(userId),
+        ) { it.subscribeAudio(subscribe) }
     }
 
     /**
@@ -516,40 +539,18 @@ internal class RtcManager(
         volume: Int,
         userId: String,
     ) {
-        nativeGate.read {
-            val normalizedUserId = normalizeRemoteUserId(userId)
-            if (volume !in 0..100) {
-                throw XmaxError(
-                    code = XmaxErrorCode.INVALID_CONFIGURATION,
-                    message = "RTC audio volume must be between 0 and 100",
-                )
-            }
-
-            val resources = synchronized(stateLock) {
-                val engine = engineLease?.engine ?: throw rtcError("RTC Engine is not initialized")
-                val streamId = activeRoom?.room?.resolveRemoteStreamId(normalizedUserId)
-                    ?: normalizedUserId
-                engine to streamId
-            }
-            val result = try {
-                resources.first.setRemoteAudioVolume(
-                    resources.second,
-                    volume,
-                )
-            } catch (
-                error: Throwable,
-            ) {
-                throw rtcOperationError(
-                    "setRemoteAudioPlaybackVolume",
-                    error,
-                )
-            }
-
-            checkResult(
-                "setRemoteAudioPlaybackVolume",
-                result,
+        val normalizedUserId = normalizeRemoteUserId(userId)
+        if (volume !in 0..100) {
+            throw XmaxError(
+                code = XmaxErrorCode.INVALID_CONFIGURATION,
+                message = "RTC audio volume must be between 0 and 100",
             )
         }
+
+        performRemoteOperation(
+            operation = "setRemoteAudioPlaybackVolume",
+            userId = normalizedUserId,
+        ) { it.setRemoteAudioVolume(volume) }
     }
 
     /**
@@ -644,223 +645,61 @@ internal class RtcManager(
     }
 
     /**
-     * Registers continuous remote frames for the current generation; clearing it also stops the receiver's
-     * remote rendering.
+     * Replaces the video receiver in the current room.
      *
      * @param stream The remote stream identified by room and user.
-     * @param listener The event listener, or null to unregister it.
+     * @param listener The receiver, or null to remove it.
      */
     override fun setRemoteVideoFrameListener(
         stream: RemoteStream,
         listener: RtcRemoteVideoSink?,
-    ) {
-        nativeGate.write {
-            if (listener == null) {
-                if (synchronized(stateLock) { remoteFrameRegistration?.stream == stream }) {
-                    clearRemoteFrameRegistrationLocked()
-                }
-
-                return
-            }
-
-            val registration = synchronized(stateLock) {
-                val lease = engineLease ?: throw rtcError("RTC Engine is not initialized")
-                val room = activeRoom?.takeIf { it.roomId == stream.roomId }
-                    ?: throw rtcError("Remote stream does not belong to the active RTC room")
-                RemoteFrameRegistration(
-                    stream,
-                    room.room.resolveRemoteStreamId(stream.userId),
-                    room,
-                    lease,
-                    listener,
-                )
-            }
-
-            clearRemoteFrameRegistrationLocked()
-            synchronized(stateLock) { remoteFrameRegistration = registration }
-
-            try {
-                val result = registration.lease.engine.setRemoteVideoFrameListener(
-                    registration.streamId,
-                    object : RtcRemoteVideoSink {
-
-                        /**
-                         * Reports the first subscribed frame and its dimensions.
-                         *
-                         * @param width The frame width, in pixels.
-                         * @param height The frame height, in pixels.
-                         */
-                        override fun onFirstFrame(
-                            width: Int,
-                            height: Int,
-                        ) {
-                            handleRemoteVideoFrame(
-                                registration,
-                                width,
-                                height,
-                            )
-                        }
-
-                        /**
-                         * Receives a frame from the subscribed video stream.
-                         *
-                         * @param frame The video frame to process, display, or submit.
-                         */
-                        override fun onFrame(
-                            frame: RtcRemoteVideoFrame,
-                        ) {
-                            // Native frames cannot cross threads; release nativeGate and stateLock before calling consumers.
-                            val active = synchronized(stateLock) { isCurrentFrameRegistration(registration) }
-                            if (active) registration.listener.onFrame(frame)
-                        }
-
-                        /**
-                         * Reports a failure in the current media or RTC operation.
-                         *
-                         * @param error The operation failure or SDK error.
-                         */
-                        override fun onError(
-                            error: XmaxError,
-                        ) {
-                            eventCallbackScope.launch {
-                                val active = synchronized(stateLock) { isCurrentFrameRegistration(registration) }
-                                if (active) registration.listener.onError(error)
-                            }
-                        }
-                    },
-                )
-                if (result < 0) throw rtcResultError(
-                    "setRemoteVideoSink",
-                    result,
-                )
-            } catch (
-                error: Throwable,
-            ) {
-                runCatching { clearRemoteFrameRegistrationLocked() }
-                    .onFailure { if (it !== error) error.addSuppressed(it) }
-                if (error is CancellationException || error is XmaxError) throw error
-
-                throw rtcOperationError(
-                    "setRemoteVideoSink",
-                    error,
-                )
-            }
-        }
+    ) = nativeGate.write {
+        activeRemoteRoom(
+            stream,
+            optional = listener == null,
+        )?.setRemoteVideoFrameListener(
+            stream,
+            listener,
+        )
+        Unit
     }
 
     /**
-     * Unregisters remote frames so invalid subscriptions cannot deliver further callbacks.
-     */
-    private fun clearRemoteFrameRegistrationLocked() {
-        val registration = synchronized(stateLock) {
-            remoteFrameRegistration?.also { it.isActive = false }
-        } ?: return
-        val result = registration.lease.engine.setRemoteVideoFrameListener(
-            registration.streamId,
-            null,
-        )
-        if (result < 0) throw rtcResultError(
-            "setRemoteVideoSink",
-            result,
-        )
-
-        synchronized(stateLock) { remoteFrameRegistration = null }
-    }
-
-    /**
-     * Registers PCM output for the active remote stream and rejects obsolete room callbacks.
+     * Replaces the PCM receiver in the current room.
      *
      * @param stream The remote stream identified by room and user.
-     * @param listener The PCM receiver, or null to unregister it.
+     * @param listener The receiver, or null to remove it.
      */
     override fun setRemoteAudioFrameListener(
         stream: RemoteStream,
         listener: RtcRemoteAudioFrameListener?,
     ) = nativeGate.write {
-        if (listener == null) {
-            if (synchronized(stateLock) { remoteAudioRegistration?.stream == stream }) {
-                clearRemoteAudioRegistrationLocked()
-            }
-            return@write
-        }
-
-        val registration = synchronized(stateLock) {
-            val lease = engineLease ?: throw rtcError("RTC Engine is not initialized")
-            val room = activeRoom?.takeIf { it.roomId == stream.roomId }
-                ?: throw rtcError("Remote stream does not belong to the active RTC room")
-            RemoteAudioRegistration(
-                stream,
-                room.room.resolveRemoteStreamId(stream.userId),
-                room,
-                lease,
-                listener,
-            )
-        }
-        clearRemoteAudioRegistrationLocked()
-        synchronized(stateLock) { remoteAudioRegistration = registration }
-        try {
-            val result = registration.lease.engine.setRemoteAudioFrameListener(registration.streamId) { frame ->
-                val active = synchronized(stateLock) {
-                    registration.isActive && remoteAudioRegistration === registration &&
-                        activeRoom === registration.room && engineLease === registration.lease
-                }
-                if (active) registration.listener.onFrame(frame)
-            }
-            if (result < 0) throw rtcResultError(
-                "setRemoteAudioFrameListener",
-                result,
-            )
-        } catch (
-            error: Throwable,
-        ) {
-            runCatching { clearRemoteAudioRegistrationLocked() }
-                .onFailure { if (it !== error) error.addSuppressed(it) }
-            if (error is CancellationException || error is XmaxError) throw error
-
-            throw rtcOperationError(
-                "setRemoteAudioFrameListener",
-                error,
-            )
-        }
+        activeRemoteRoom(
+            stream,
+            optional = listener == null,
+        )?.setRemoteAudioFrameListener(
+            stream,
+            listener,
+        )
+        Unit
     }
 
     /**
-     * Invalidates PCM delivery before unregistering the native receiver.
-     */
-    private fun clearRemoteAudioRegistrationLocked() {
-        val registration = synchronized(stateLock) {
-            remoteAudioRegistration?.also { it.isActive = false }
-        } ?: return
-        val result = registration.lease.engine.setRemoteAudioFrameListener(
-            registration.streamId,
-            null,
-        )
-        if (result < 0) throw rtcResultError(
-            "setRemoteAudioFrameListener",
-            result,
-        )
-
-        synchronized(stateLock) { remoteAudioRegistration = null }
-    }
-
-    /**
-     * A PCM registration tied to one room and engine lease.
+     * Resolves the owning room while the caller holds the native gate.
      *
-     * @property stream The owning remote stream.
-     * @property streamId The native publisher identifier.
-     * @property room The owning room context.
-     * @property lease The owning engine lease.
-     * @property listener The PCM receiver.
-     * @property isActive Whether native callbacks may still be delivered.
+     * @param stream The remote stream identified by room and user.
+     * @param optional Whether to ignore an attempt to clear a stale listener.
+     * @return The owning room, if it is still active.
      */
-    private class RemoteAudioRegistration(
-        val stream: RemoteStream,
-        val streamId: String,
-        val room: RoomContext,
-        val lease: RtcEngineLease,
-        val listener: RtcRemoteAudioFrameListener,
-        var isActive: Boolean = true,
-    )
+    private fun activeRemoteRoom(
+        stream: RemoteStream,
+        optional: Boolean,
+    ): RtcRoomConnection? = synchronized(stateLock) {
+        activeRoom?.takeIf { it.roomId == stream.roomId }?.let { return@synchronized it }
+        if (optional) return@synchronized null
+        if (engineLease == null) throw rtcError("RTC Engine is not initialized")
+        throw rtcError("Remote stream does not belong to the active RTC room")
+    }
 
     /**
      * Sets the RTC network and media quality listener.
@@ -1157,75 +996,6 @@ internal class RtcManager(
     }
 
     /**
-     * Reports first-frame dimensions only for a valid current subscription.
-     *
-     * @param registration The remote frame subscription registration.
-     * @param width The frame width, in pixels.
-     * @param height The frame height, in pixels.
-     */
-    private fun handleRemoteVideoFrame(
-        registration: RemoteFrameRegistration,
-        width: Int,
-        height: Int,
-    ) {
-        if (width <= 0 || height <= 0) return
-
-        synchronized(stateLock) {
-            if (!registration.isActive || remoteFrameRegistration !== registration || activeRoom !== registration.room ||
-                engineLease !== registration.lease || registration.framePending
-            ) return
-
-            registration.framePending = true
-        }
-        eventCallbackScope.launch {
-            val listener = synchronized(stateLock) {
-                registration.listener.takeIf {
-                    registration.isActive && remoteFrameRegistration === registration && activeRoom === registration.room &&
-                        engineLease === registration.lease
-                }
-            }
-
-            listener?.onFirstFrame(
-                width,
-                height,
-            )
-        }
-    }
-
-    /**
-     * Checks whether the remote frame listener still belongs to the current room and engine.
-     *
-     * @param registration The remote frame subscription registration.
-     * @return True if the registration belongs to the active connection.
-     */
-    private fun isCurrentFrameRegistration(
-        registration: RemoteFrameRegistration,
-    ): Boolean =
-        registration.isActive && remoteFrameRegistration === registration && activeRoom === registration.room &&
-            engineLease === registration.lease
-
-    /**
-     * A remote frame listener bound to its room and engine, preventing cross-connection frame delivery.
-     *
-     * @property stream The remote stream identified by room and user.
-     * @property streamId The remote media stream or data channel identifier.
-     * @property room The RTC room associated with this operation.
-     * @property lease The current exclusive engine lease.
-     * @property listener The event listener.
-     * @property isActive Whether this subscription is still active; defaults to true.
-     * @property framePending Whether this subscription awaits its first-frame notification; defaults to false.
-     */
-    private class RemoteFrameRegistration(
-        val stream: RemoteStream,
-        val streamId: String,
-        val room: RoomContext,
-        val lease: RtcEngineLease,
-        val listener: RtcRemoteVideoSink,
-        var isActive: Boolean = true,
-        var framePending: Boolean = false,
-    )
-
-    /**
      * Creates a pending room join and its completion waiter.
      *
      * @param configuration The room, user account, App ID, and room token.
@@ -1247,35 +1017,38 @@ internal class RtcManager(
 
             val room = lease.engine.createRoom(configuration.roomId)
                 ?: throw rtcError("Failed to create RTC room")
-            val context = RoomContext(
+            val context = RtcRoomConnection(
                 configuration.roomId,
                 room,
+                eventCallbackScope,
             )
             val pending = PendingJoin(context = context)
             val listenerResult = try {
-                room.setEventListener { roomId, joined, reason ->
-                    eventCallbackScope.launch { handleRoomState(
-                        pending.id,
-                        roomId,
-                        joined,
-                        reason,
-                    ) }
+                room.setEventListener { state ->
+                    eventCallbackScope.launch {
+                        handleRoomState(
+                            context,
+                            state,
+                        )
+                    }
                 }
             } catch (
                 error: Throwable,
             ) {
-                room.destroy()
-                throw rtcOperationError(
+                val failure = rtcOperationError(
                     "setRTCRoomEventHandler",
                     error,
                 )
+                runCatching(room::destroy).onFailure(failure::addSuppressed)
+                throw failure
             }
             if (listenerResult < 0) {
-                room.destroy()
-                throw rtcResultError(
+                val failure = rtcResultError(
                     "setRTCRoomEventHandler",
                     listenerResult,
                 )
+                runCatching(room::destroy).onFailure(failure::addSuppressed)
+                throw failure
             }
 
             synchronized(stateLock) {
@@ -1315,41 +1088,33 @@ internal class RtcManager(
     /**
      * Converts RTC room state into the pending join's result.
      *
-     * @param pendingId The pending room join identifier.
-     * @param roomId The RTC room identifier.
-     * @param joined Whether room entry succeeded.
-     * @param reason The reason for the state transition or failure.
+     * @param context The room that emitted the state.
+     * @param state The provider-independent lifecycle event.
      */
     private fun handleRoomState(
-        pendingId: UUID,
-        roomId: String,
-        joined: Boolean,
-        reason: String?,
+        context: RtcRoomConnection,
+        state: RtcRoomState,
     ) {
-        val pending = synchronized(stateLock) {
-            pendingJoin?.takeIf {
-                it.id == pendingId && it.context.roomId == roomId
-            }
-        }
+        if (state == RtcRoomState.Reconnecting) return
+
+        val pending = synchronized(stateLock) { pendingJoin?.takeIf { it.context === context } }
         if (pending == null) {
             val listener = synchronized(stateLock) {
-                eventListener?.get().takeIf { activeRoom?.id == pendingId && activeRoom?.roomId == roomId }
+                eventListener?.get().takeIf { activeRoom === context }
             }
-            if (!joined && isTerminalRoomFailure(reason)) {
+            if (state is RtcRoomState.Failed) {
                 listener?.onRoomTerminated(
-                    roomId,
-                    rtcError("RTC room terminated: $reason"),
+                    context.roomId,
+                    rtcError("RTC room terminated: ${state.reason}"),
                 )
             }
 
             return
         }
 
-        if (!joined && isRetryableRoomFailure(reason)) return
-
-        if (joined) {
+        if (state == RtcRoomState.Joined) {
             val publications = synchronized(stateLock) {
-                if (pendingJoin?.id != pendingId) {
+                if (pendingJoin !== pending) {
                     null
                 } else {
                     activeRoom = pending.context
@@ -1378,12 +1143,13 @@ internal class RtcManager(
             return
         }
 
+        if (state !is RtcRoomState.Failed) return
         cleanupPendingJoin(
-            pendingId,
+            pending.id,
             rtcError(
                 buildString {
                     append("RTC join room failed")
-                    reason?.trim()?.takeIf(String::isNotEmpty)?.let {
+                    state.reason?.trim()?.takeIf(String::isNotEmpty)?.let {
                         append(": ")
                         append(it)
                     }
@@ -1407,19 +1173,20 @@ internal class RtcManager(
                 val pending = pendingJoin?.takeIf { it.id == pendingId }
                 val joined = activeRoom?.takeIf { it.id == pendingId }
                 if (pending != null) pendingJoin = null
-                if (joined != null) activeRoom = null
+                if (joined != null) {
+                    joined.invalidateMedia()
+                    activeRoom = null
+                }
                 pending to joined
             }
 
             try {
-                resources.first?.context?.let { tearDownRoom(
-                    it,
-                    leave = false,
-                ) }
-                resources.second?.let { tearDownRoom(
-                    it,
-                    leave = true,
-                ) }
+                releaseRtcRoomResources(
+                    { resources.first?.context?.close(leave = false) },
+                    { resources.second?.close(leave = true) },
+                )
+            } catch (cleanup: Throwable) {
+                if (cleanup !== error) error.addSuppressed(cleanup)
             } finally {
                 resources.first?.result?.completeExceptionally(error)
             }
@@ -1436,6 +1203,7 @@ internal class RtcManager(
                     active = activeRoom,
                     pending = pendingJoin,
                 ).also {
+                    activeRoom?.invalidateMedia()
                     activeRoom = null
                     pendingJoin = null
                     roomMessageListener = null
@@ -1445,54 +1213,10 @@ internal class RtcManager(
             resources.pending?.result?.completeExceptionally(
                 cancelledError("RTC join room"),
             )
-            var failure: Throwable? = null
-            val releases: List<() -> Unit> = listOf(
-                { clearRemoteFrameRegistrationLocked() },
-                { clearRemoteAudioRegistrationLocked() },
-                { resources.pending?.context?.let { tearDownRoom(
-                    it,
-                    leave = false,
-                ) } },
-                { resources.active?.let { tearDownRoom(
-                    it,
-                    leave = true,
-                ) } },
+            releaseRtcRoomResources(
+                { resources.pending?.context?.close(leave = false) },
+                { resources.active?.close(leave = true) },
             )
-            releases.forEach { release ->
-                try {
-                    release()
-                } catch (
-                    error: Throwable,
-                ) {
-                    if (failure == null) failure = error
-                    else if (failure !== error) failure.addSuppressed(error)
-                }
-            }
-            failure?.let { throw it }
-        }
-    }
-
-    /**
-     * Releases a room and its callbacks, optionally leaving first.
-     *
-     * @param context The identifiers and resources for this room operation.
-     * @param leave Whether to leave before releasing the room.
-     */
-    private fun tearDownRoom(
-        context: RoomContext,
-        leave: Boolean,
-    ) {
-        try {
-            if (leave) {
-                runCatching { context.room.publishLocalVideo(false) }
-                runCatching { context.room.publishLocalAudio(false) }
-                context.room.leave()
-            }
-        } finally {
-            context.room.destroy()
-            synchronized(stateLock) {
-                if (remoteFrameRegistration?.room === context) remoteFrameRegistration = null
-            }
         }
     }
 
@@ -1557,17 +1281,49 @@ internal class RtcManager(
         )
 
     /**
-     * Rejects remote streams outside the current room.
+     * Runs a remote media operation against the publication owned by the current room.
      *
-     * @param stream The remote stream identified by room and user.
+     * @param operation The operation used in failure diagnostics.
+     * @param userId The remote publisher.
+     * @param roomId The expected room identity when supplied by the caller.
+     * @param optional Whether to skip the operation after the room has left.
+     * @param resolveCurrentPublication Whether to bind the latest publication for a new subscription.
+     * @param action The operation on the resolved remote stream.
      */
-    private fun requireActiveRemoteStream(
-        stream: RemoteStream,
-    ) {
-        val isActive = synchronized(stateLock) {
-            activeRoom?.roomId == stream.roomId
+    private fun performRemoteOperation(
+        operation: String,
+        userId: String,
+        roomId: String? = null,
+        optional: Boolean = false,
+        resolveCurrentPublication: Boolean = false,
+        action: (RtcRemoteStream) -> Int,
+    ) = nativeGate.read {
+        val room = synchronized(stateLock) {
+            activeRoom?.takeIf { roomId == null || it.roomId == roomId }
         }
-        if (!isActive) throw rtcError("RTC remote stream is not in the active room")
+        if (room == null) {
+            if (optional) return@read
+            throw rtcError("RTC remote stream is not in the active room")
+        }
+
+        val remote = if (resolveCurrentPublication) room.room.remoteStream(userId) else room.remoteStream(userId)
+        val result = try {
+            action(remote)
+        } catch (error: Throwable) {
+            throw rtcOperationError(
+                operation,
+                error,
+            )
+        }
+        checkResult(
+            operation,
+            result,
+        )
+
+        if (resolveCurrentPublication) room.rememberRemoteStream(
+            userId,
+            remote,
+        )
     }
 
     /**
@@ -1581,19 +1337,6 @@ internal class RtcManager(
     ): Boolean = synchronized(stateLock) { engineLease === lease }
 
     /**
-     * An active RTC room and its local operation identity.
-     *
-     * @property roomId The RTC room identifier.
-     * @property room The RTC room associated with this operation.
-     * @property id The connection identifier used to reject old room callbacks.
-     */
-    private data class RoomContext(
-        val roomId: String,
-        val room: RtcRoom,
-        val id: UUID = UUID.randomUUID(),
-    )
-
-    /**
      * A pending join with remote publication events received during entry.
      *
      * @property context The identifiers and resources for this room operation.
@@ -1602,7 +1345,7 @@ internal class RtcManager(
      * @property remoteVideoPublications Remote publication states received during room entry.
      */
     private data class PendingJoin(
-        val context: RoomContext,
+        val context: RtcRoomConnection,
         val id: UUID = context.id,
         val result: CompletableDeferred<Unit> = CompletableDeferred(),
         val remoteVideoPublications: MutableMap<RemoteStream, Boolean> = linkedMapOf(),
@@ -1615,12 +1358,12 @@ internal class RtcManager(
      * @property pending The pending room join, or null when no join is pending.
      */
     private data class RoomResources(
-        val active: RoomContext?,
+        val active: RtcRoomConnection?,
         val pending: PendingJoin?,
     )
 
     /**
-     * The join timeout and RTC error helpers.
+     * The join timeout and cancellation helper.
      */
     private companion object {
 
@@ -1628,46 +1371,6 @@ internal class RtcManager(
          * The RTC join timeout, in milliseconds.
          */
         const val JOIN_TIMEOUT_MILLIS: Long = 15_000L
-
-        /**
-         * Creates an SDK error describing an RTC failure.
-         *
-         * @param message The message to send or log.
-         */
-        fun rtcError(
-            message: String,
-        ): XmaxError = XmaxError(
-            code = XmaxErrorCode.RTC_ERROR,
-            message = message,
-        )
-
-        /**
-         * Creates an operation error with an RTC result code.
-         *
-         * @param operation The RTC operation name.
-         * @param result The RTC status or error code.
-         */
-        fun rtcResultError(
-            operation: String,
-            result: Number,
-        ): XmaxError = rtcError(
-            "RTC $operation failed: $result",
-        )
-
-        /**
-         * Creates an RTC operation error with an underlying exception.
-         *
-         * @param operation The RTC operation name.
-         * @param cause The underlying exception that caused this error.
-         */
-        fun rtcOperationError(
-            operation: String,
-            cause: Throwable,
-        ): XmaxError = XmaxError(
-            code = XmaxErrorCode.RTC_ERROR,
-            message = "RTC $operation failed: ${cause.message ?: cause.javaClass.simpleName}",
-            cause = cause,
-        )
 
         /**
          * Creates a coroutine cancellation exception for an RTC operation.

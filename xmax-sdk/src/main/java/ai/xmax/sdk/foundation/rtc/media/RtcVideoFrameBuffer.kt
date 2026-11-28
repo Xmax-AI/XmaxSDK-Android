@@ -8,7 +8,7 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-package ai.xmax.sdk.foundation.rtc
+package ai.xmax.sdk.foundation.rtc.media
 
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat

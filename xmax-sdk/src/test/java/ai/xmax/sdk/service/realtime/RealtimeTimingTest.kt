@@ -123,7 +123,7 @@ class RealtimeTimingTest {
         }.exceptionOrNull()
         assertSame(failure, thrown)
         assertTrue(logs.single().contains("停留阶段：等待首帧"))
-        assertTrue(logs.single().contains("订阅远端流：10.0 ms"))
+        assertTrue(logs.single().contains("远端流订阅请求就绪：10.0 ms"))
         assertTrue(logs.single().contains("等待首帧到达：100.0 ms"))
         val cancelled = CancellationException("cancelled")
         lateinit var old: RealtimeTiming.Attempt

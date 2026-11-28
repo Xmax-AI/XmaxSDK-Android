@@ -11,6 +11,9 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.foundation.rtc.room.RtcRoom
+import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
+import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
 import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RtcProvider
 import org.junit.Assert.assertNull
@@ -25,6 +28,7 @@ import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.support.initializeAgoraForTest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -50,7 +54,7 @@ public class RtcManagerTest {
     public fun `room sends preserve cancellable completion and failure reporting policy`() = runTest {
         val room = FakeRtcRoom()
         val manager = RtcManager(FakeRtcEngineManager(FakeRtcPlatform(room)))
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -73,7 +77,7 @@ public class RtcManagerTest {
         room.remoteStreamIds["bot"] = "bot-native"
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = backgroundScope)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         join(manager, room)
         val stream = RemoteStream("room", "bot")
         val received = mutableListOf<String>()
@@ -108,8 +112,8 @@ public class RtcManagerTest {
         val engineManager = FakeRtcEngineManager(FakeRtcPlatform(room))
         val manager = RtcManager(engineManager)
 
-        manager.initialize()
-        manager.initialize()
+        manager.initializeAgoraForTest()
+        manager.initializeAgoraForTest()
         manager.destroy()
         manager.destroy()
 
@@ -128,7 +132,7 @@ public class RtcManagerTest {
         )
         val manager = RtcManager(engineManager)
 
-        val error = expectXmaxError { manager.initialize() }
+        val error = expectXmaxError { manager.initializeAgoraForTest() }
 
         assertTrue(error === expected)
     }
@@ -137,7 +141,7 @@ public class RtcManagerTest {
     public fun `configure video encoding validates and forwards configuration`() = runTest {
         val engine = FakeRtcPlatform(FakeRtcRoom())
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val configuration = VideoEncodingConfiguration(
             width = 1_024,
             height = 768,
@@ -160,7 +164,7 @@ public class RtcManagerTest {
         }
         assertEquals(XmaxErrorCode.RTC_ERROR, inactiveError.code)
 
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val invalidError = expectXmaxError {
             manager.configureVideoEncoding(configuration.copy(width = 1_023))
         }
@@ -175,7 +179,7 @@ public class RtcManagerTest {
             encodingResult = -4,
         )
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val error = expectXmaxError {
             manager.configureVideoEncoding(VideoEncodingConfiguration(1_024, 768, 30))
@@ -189,7 +193,7 @@ public class RtcManagerTest {
     public fun `external video source is forwarded and vendor failures are mapped`() = runTest {
         val engine = FakeRtcPlatform(FakeRtcRoom())
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         manager.useExternalVideoSource()
 
@@ -203,7 +207,7 @@ public class RtcManagerTest {
                 ),
             ),
         )
-        failingManager.initialize()
+        failingManager.initializeAgoraForTest()
         val error = expectXmaxError { failingManager.useExternalVideoSource() }
         assertEquals(XmaxErrorCode.RTC_ERROR, error.code)
         assertEquals("RTC setVideoSourceType failed: -5", error.message)
@@ -213,7 +217,7 @@ public class RtcManagerTest {
     public fun `external audio source lifecycle is forwarded`() = runTest {
         val engine = FakeRtcPlatform(FakeRtcRoom())
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         manager.startExternalAudioSource()
         manager.stopExternalAudioSource()
@@ -229,7 +233,7 @@ public class RtcManagerTest {
         val listener = QualityListenerStub()
 
         manager.setQualityListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         assertTrue(engine.qualityListener === listener)
 
         manager.destroy()
@@ -255,7 +259,7 @@ public class RtcManagerTest {
         val room = FakeRtcRoom()
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val joining = async {
             manager.joinRoom(
@@ -289,7 +293,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val firstJoin = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
 
@@ -309,7 +313,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val error = expectXmaxError {
             manager.joinRoom(validConfiguration())
@@ -329,7 +333,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val error = expectXmaxError {
             manager.joinRoom(validConfiguration())
@@ -347,7 +351,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
 
@@ -367,7 +371,7 @@ public class RtcManagerTest {
             engineManager = FakeRtcEngineManager(FakeRtcPlatform(room)),
             joinTimeoutMillis = 1_000L,
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
 
@@ -387,7 +391,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
 
@@ -404,7 +408,7 @@ public class RtcManagerTest {
         val room = FakeRtcRoom()
         val engineManager = FakeRtcEngineManager(FakeRtcPlatform(room))
         val manager = RtcManager(engineManager)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -423,7 +427,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val inactiveError = expectXmaxError {
             manager.sendRoomMessage("hello")
@@ -452,7 +456,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(room)),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val emptyError = expectXmaxError {
             manager.sendRoomMessage("")
@@ -485,7 +489,7 @@ public class RtcManagerTest {
             }.code,
         )
 
-        manager.initialize()
+        manager.initializeAgoraForTest()
         manager.pushExternalVideoFrame(videoFrame, "task-id".encodeToByteArray())
         manager.pushExternalAudioFrame(audioFrame)
 
@@ -500,7 +504,7 @@ public class RtcManagerTest {
     public fun `local media publication requires room and forwards state`() = runTest {
         val room = FakeRtcRoom()
         val manager = RtcManager(FakeRtcEngineManager(FakeRtcPlatform(room)))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         assertEquals(
             XmaxErrorCode.RTC_ERROR,
@@ -529,7 +533,7 @@ public class RtcManagerTest {
     public fun `local publication maps vendor failure`() = runTest {
         val room = FakeRtcRoom(publishVideoResult = -5)
         val manager = RtcManager(FakeRtcEngineManager(FakeRtcPlatform(room)))
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -545,7 +549,7 @@ public class RtcManagerTest {
     public fun `remote subscriptions normalize user and forward state`() = runTest {
         val room = FakeRtcRoom()
         val manager = RtcManager(FakeRtcEngineManager(FakeRtcPlatform(room)))
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -579,10 +583,13 @@ public class RtcManagerTest {
         }
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine))
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
-        manager.setRemoteAudioVolume(volume = 25, userId = " bot-user ")
-        assertEquals(listOf("bot-user" to 25), engine.remoteAudioVolumes)
+        assertEquals(
+            XmaxErrorCode.RTC_ERROR,
+            expectXmaxError { manager.setRemoteAudioVolume(volume = 25, userId = " bot-user ") }.code,
+        )
+        assertTrue(engine.remoteAudioVolumes.isEmpty())
 
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
@@ -591,7 +598,7 @@ public class RtcManagerTest {
         manager.setRemoteAudioVolume(volume = 35, userId = "bot-user")
 
         assertEquals(
-            listOf("bot-user" to 25, "bot-stream" to 35),
+            listOf("bot-stream" to 35),
             engine.remoteAudioVolumes,
         )
         assertEquals(
@@ -600,6 +607,87 @@ public class RtcManagerTest {
                 manager.setRemoteAudioVolume(volume = 101, userId = "bot-user")
             }.code,
         )
+    }
+
+    /**
+     * Cleans the previous publication with its original native ID when the same user republishes.
+     */
+    @Test
+    fun `remote media cleanup retains the old publication until the new subscription`() = runTest {
+        val room = FakeRtcRoom()
+        val engine = FakeRtcPlatform(room)
+        val manager = RtcManager(
+            FakeRtcEngineManager(engine),
+            callbackScope = this,
+        )
+        manager.initializeAgoraForTest()
+        join(
+            manager,
+            room,
+        )
+        val stream = RemoteStream(
+            "room",
+            "bot",
+        )
+        val frames = mutableListOf<Int>()
+        room.remoteStreamIds["bot"] = "first"
+        manager.subscribeRemoteVideo(
+            "bot",
+            true,
+        )
+        manager.setRemoteVideoFrameListener(stream) { width, _ -> frames += width }
+        val oldReceiver = checkNotNull(engine.remoteFrameSinks.last())
+
+        room.remoteStreamIds["bot"] = "second"
+        manager.unbindRemoteVideo(stream)
+        manager.setRemoteVideoFrameListener(
+            stream,
+            null,
+        )
+        manager.subscribeRemoteVideo(
+            "bot",
+            false,
+        )
+        manager.subscribeRemoteVideo(
+            "bot",
+            true,
+        )
+        manager.setRemoteVideoFrameListener(stream) { width, _ -> frames += width }
+        oldReceiver.onFirstFrame(
+            320,
+            240,
+        )
+        engine.remoteFrameSinks.last()?.onFirstFrame(
+            640,
+            480,
+        )
+        runCurrent()
+
+        assertEquals(
+            listOf("first"),
+            engine.unboundStreams,
+        )
+        assertEquals(
+            listOf(
+                "first" to true,
+                "first" to false,
+                "second" to true,
+            ),
+            room.remoteVideoSubscriptions,
+        )
+        assertEquals(
+            listOf(
+                "first" to true,
+                "first" to false,
+                "second" to true,
+            ),
+            engine.remoteFrameListeners.map { (id, receiver) -> id to (receiver != null) },
+        )
+        assertEquals(
+            listOf(640),
+            frames,
+        )
+        manager.destroy()
     }
 
     @Test
@@ -612,7 +700,7 @@ public class RtcManagerTest {
         )
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -655,6 +743,64 @@ public class RtcManagerTest {
         assertEquals(1, listener.seiEvents.size)
     }
 
+    /**
+     * Delivers a subscription rejection only while its originating room is still active.
+     */
+    @Test
+    public fun `subscription failures from a stale room are dropped`() = runTest {
+        val room = FakeRtcRoom()
+        val engine = FakeRtcPlatform(room)
+        val manager = RtcManager(
+            FakeRtcEngineManager(engine),
+            callbackScope = this,
+        )
+        val listener = EventListenerStub()
+        manager.setEventListener(listener)
+        manager.initializeAgoraForTest()
+        val joining = async { manager.joinRoom(validConfiguration()) }
+        runCurrent()
+        room.emit(
+            "room-1",
+            true,
+        )
+        joining.await()
+
+        val stream = RemoteStream(
+            "room-1",
+            "bot-user",
+        )
+        val failure = XmaxError(
+            XmaxErrorCode.RTC_ERROR,
+            "Subscription denied",
+        )
+        val events = checkNotNull(engine.eventListener)
+        events.onRemoteVideoSubscriptionFailed(
+            stream.copy(roomId = "other-room"),
+            failure,
+        )
+        events.onRemoteVideoSubscriptionFailed(
+            stream,
+            failure,
+        )
+        runCurrent()
+        assertEquals(
+            listOf(stream to failure),
+            listener.subscriptionFailures,
+        )
+
+        events.onRemoteVideoSubscriptionFailed(
+            stream,
+            failure,
+        )
+        manager.leaveRoom()
+        runCurrent()
+        assertEquals(
+            1,
+            listener.subscriptionFailures.size,
+        )
+        manager.destroy()
+    }
+
     @Test
     public fun `remote publication survives queued join success`() = runTest {
         val room = FakeRtcRoom()
@@ -662,7 +808,7 @@ public class RtcManagerTest {
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = this)
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
 
@@ -682,7 +828,7 @@ public class RtcManagerTest {
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = this)
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
 
@@ -704,7 +850,7 @@ public class RtcManagerTest {
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = this)
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val first = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
         engine.eventListener?.onRemoteVideoPublished(RemoteStream("room-1", "old-bot"), true)
@@ -731,7 +877,7 @@ public class RtcManagerTest {
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = this)
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         val stream = RemoteStream("room-1", "bot-user")
@@ -754,7 +900,7 @@ public class RtcManagerTest {
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = this)
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { runCatching { manager.joinRoom(validConfiguration()) } }
         runCurrent()
         engine.eventListener?.onRemoteVideoPublished(RemoteStream("room-1", "bot-user"), true)
@@ -776,7 +922,7 @@ public class RtcManagerTest {
         )
         val listener = EventListenerStub()
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val joining = async { manager.joinRoom(validConfiguration()) }
         runCurrent()
         room.emit(roomId = "room-1", joined = true)
@@ -794,7 +940,7 @@ public class RtcManagerTest {
         val manager = RtcManager(
             FakeRtcEngineManager(FakeRtcPlatform(FakeRtcRoom())),
         )
-        manager.initialize()
+        manager.initializeAgoraForTest()
 
         val error = expectXmaxError {
             manager.joinRoom(validConfiguration(token = "  "))
@@ -827,13 +973,16 @@ public class RtcManagerTest {
             override fun onRoomTerminated(roomId: String, error: XmaxError) { errors += error }
         }
         manager.setEventListener(listener)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         val join = async { manager.joinRoom(validConfiguration()) }
         runCurrent(); room.emit("room-1", true); join.await()
-        room.emit("room-1", false, "RECONNECT"); runCurrent()
+        room.emit(RtcRoomState.Reconnecting)
+        runCurrent()
         assertTrue(errors.isEmpty())
-        room.emit("room-1", false, "AGORA_CONNECTION_FAILED"); runCurrent()
+        room.emit(RtcRoomState.Failed("Room access revoked"))
+        runCurrent()
         assertEquals(1, errors.size)
+        assertEquals("RTC room terminated: Room access revoked", errors.single().message)
         manager.leaveRoom()
         room.emit("room-1", false, "AGORA_CONNECTION_FAILED"); runCurrent()
         assertEquals(1, errors.size)
@@ -853,7 +1002,7 @@ public class RtcManagerTest {
         room.remoteStreamIds["bot"] = "bot-video-stream"
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = backgroundScope)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         join(manager, room)
         val stream = RemoteStream("room", "bot")
         val received = mutableListOf<String>()
@@ -895,7 +1044,7 @@ public class RtcManagerTest {
         val room = FakeRtcRoom()
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = backgroundScope)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         join(manager, room)
         val stream = RemoteStream("room", "bot")
         var frames = 0
@@ -936,7 +1085,7 @@ public class RtcManagerTest {
         val room = FakeRtcRoom()
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = backgroundScope)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         join(manager, room)
         val stream = RemoteStream("room", "bot")
         var received = false
@@ -969,7 +1118,7 @@ public class RtcManagerTest {
         val room = FakeRtcRoom()
         val engine = FakeRtcPlatform(room)
         val manager = RtcManager(FakeRtcEngineManager(engine), callbackScope = backgroundScope)
-        manager.initialize()
+        manager.initializeAgoraForTest()
         join(manager, room)
         val stream = RemoteStream("room", "bot")
         val cancelled = CancellationException("cancelled sink setup")
@@ -1014,11 +1163,15 @@ private class FakeRtcEngineManager(
 }
 
 private class FakeRtcPlatform(
-    private val room: RtcRoom,
+    private val room: FakeRtcRoom,
     private val encodingResult: Int = 0,
     private val externalVideoSourceResult: Int = 0,
     private val remoteAudioVolumeResult: Int = 0,
 ) : RtcPlatform {
+    init {
+        room.platform = this
+    }
+
     val createdRoomIds = mutableListOf<String>()
     val encodingConfigurations = mutableListOf<VideoEncodingConfiguration>()
     val pushedVideoFrames = mutableListOf<Pair<VideoFrame, List<Byte>?>>()
@@ -1027,6 +1180,7 @@ private class FakeRtcPlatform(
     var externalAudioStartCount = 0
     var externalAudioStopCount = 0
     val remoteAudioVolumes = mutableListOf<Pair<String, Int>>()
+    val unboundStreams = mutableListOf<String>()
     val remoteFrameListeners = mutableListOf<Pair<String, ((Int, Int) -> Unit)?>>()
     val remoteFrameSinks = mutableListOf<RtcRemoteVideoSink?>()
     var remoteFrameListenerResult = 0
@@ -1064,19 +1218,22 @@ private class FakeRtcPlatform(
         return 0
     }
 
-    override fun bindRemoteVideo(
+    fun bindRemoteVideo(
         userId: String,
         view: android.view.View,
         contentMode: ai.xmax.sdk.VideoContentMode,
     ): Int = 0
 
-    override fun unbindRemoteVideo(userId: String): Int = 0
+    fun unbindRemoteVideo(userId: String): Int {
+        unboundStreams += userId
+        return 0
+    }
 
 
     val remoteAudioFrames = mutableListOf<Pair<String, RtcRemoteAudioFrameListener?>>()
     var remoteAudioFrameResult = 0
 
-    override fun setRemoteAudioFrameListener(
+    fun setRemoteAudioFrameListener(
         streamId: String,
         listener: ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener?,
     ): Int {
@@ -1084,7 +1241,7 @@ private class FakeRtcPlatform(
         return remoteAudioFrameResult
     }
 
-    override fun setRemoteVideoFrameListener(
+    fun setRemoteVideoFrameListener(
         streamId: String,
         listener: ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink?,
     ): Int {
@@ -1094,7 +1251,7 @@ private class FakeRtcPlatform(
         return remoteFrameListenerResult
     }
 
-    override fun setRemoteAudioVolume(streamId: String, volume: Int): Int {
+    fun setRemoteAudioVolume(streamId: String, volume: Int): Int {
         remoteAudioVolumes += streamId to volume
         return remoteAudioVolumeResult
     }
@@ -1131,6 +1288,7 @@ private class QualityListenerStub : RtcQualityListener {
 
 private class EventListenerStub : RtcEventListener {
     val remoteVideoEvents = mutableListOf<Pair<String, Boolean>>()
+    val subscriptionFailures = mutableListOf<Pair<RemoteStream, XmaxError>>()
     val userMessages = mutableListOf<Pair<String, String>>()
     override fun onUserMessageReceived(stream: RemoteStream, message: String) { userMessages += stream.key to message }
     val seiEvents = mutableListOf<Pair<String, String>>()
@@ -1140,6 +1298,13 @@ private class EventListenerStub : RtcEventListener {
         published: Boolean,
     ) {
         remoteVideoEvents += stream.userId to published
+    }
+
+    override fun onRemoteVideoSubscriptionFailed(
+        stream: RemoteStream,
+        error: XmaxError,
+    ) {
+        subscriptionFailures += stream to error
     }
 
     override fun onSeiMessageReceived(
@@ -1160,7 +1325,8 @@ private class FakeRtcRoom(
     private val subscribeVideoResult: Int = 0,
     private val subscribeAudioResult: Int = 0,
 ) : RtcRoom {
-    private var listener: ((String, Boolean, String?) -> Unit)? = null
+    private var listener: ((RtcRoomState) -> Unit)? = null
+    lateinit var platform: FakeRtcPlatform
 
     var joinedConfiguration: RoomJoinConfiguration? = null
         private set
@@ -1180,7 +1346,7 @@ private class FakeRtcRoom(
     val remoteStreamIds = mutableMapOf<String, String>()
 
     override fun setEventListener(
-        listener: (String, Boolean, String?) -> Unit,
+        listener: (RtcRoomState) -> Unit,
     ): Int {
         this.listener = listener
         return listenerResult
@@ -1207,17 +1373,38 @@ private class FakeRtcRoom(
         return publishAudioResult
     }
 
-    override fun subscribeRemoteVideo(userId: String, subscribe: Boolean): Int {
-        remoteVideoSubscriptions += userId to subscribe
-        return subscribeVideoResult
-    }
+    override fun remoteStream(
+        userId: String,
+    ): RtcRemoteStream {
+        val streamId = remoteStreamIds[userId] ?: userId
+        return object : RtcRemoteStream {
+            override fun subscribeVideo(subscribe: Boolean): Int {
+                remoteVideoSubscriptions += streamId to subscribe
+                return subscribeVideoResult
+            }
 
-    override fun subscribeRemoteAudio(userId: String, subscribe: Boolean): Int {
-        remoteAudioSubscriptions += userId to subscribe
-        return subscribeAudioResult
-    }
+            override fun subscribeAudio(subscribe: Boolean): Int {
+                remoteAudioSubscriptions += streamId to subscribe
+                return subscribeAudioResult
+            }
 
-    override fun resolveRemoteStreamId(userId: String): String = remoteStreamIds[userId] ?: userId
+            override fun bindRemoteVideo(
+                view: android.view.View,
+                contentMode: ai.xmax.sdk.VideoContentMode,
+            ): Int = platform.bindRemoteVideo(streamId, view, contentMode)
+
+            override fun unbindRemoteVideo(): Int = platform.unbindRemoteVideo(streamId)
+
+            override fun setRemoteVideoFrameListener(listener: RtcRemoteVideoSink?): Int =
+                platform.setRemoteVideoFrameListener(streamId, listener)
+
+            override fun setRemoteAudioFrameListener(listener: RtcRemoteAudioFrameListener?): Int =
+                platform.setRemoteAudioFrameListener(streamId, listener)
+
+            override fun setRemoteAudioVolume(volume: Int): Int =
+                platform.setRemoteAudioVolume(streamId, volume)
+        }
+    }
 
     override fun discardPendingMessages(key: String?) {
         discardedKeys.add(key)
@@ -1240,6 +1427,17 @@ private class FakeRtcRoom(
         joined: Boolean,
         reason: String? = null,
     ) {
-        listener?.invoke(roomId, joined, reason)
+        if (joinedConfiguration?.roomId != roomId) return
+        emit(
+            when {
+                joined -> RtcRoomState.Joined
+                reason == "RECONNECT" -> RtcRoomState.Reconnecting
+                else -> RtcRoomState.Failed(reason)
+            },
+        )
+    }
+
+    fun emit(state: RtcRoomState) {
+        listener?.invoke(state)
     }
 }
