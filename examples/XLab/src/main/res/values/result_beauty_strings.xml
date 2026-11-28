@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="realtime_beauty">Beauty</string>
     <string name="realtime_result_beauty">Result beauty</string>
     <string name="realtime_result_beauty_smoothness">Smoothing</string>
