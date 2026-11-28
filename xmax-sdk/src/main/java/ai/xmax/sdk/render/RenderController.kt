@@ -13,12 +13,17 @@ package ai.xmax.sdk.render
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.render.video.RealtimeMediaFrameDispatcher
+import ai.xmax.sdk.render.video.RealtimeBeautySession
+import ai.xmax.sdk.RealtimeBeautyErrorListener
+import ai.xmax.sdk.RealtimeBeautyOption
+import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.RealtimeMediaFrameListener
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxRealtimeVideoView
+import ai.xmax.sdk.beauty.XmaxBeautyFactory
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.media.interaction.InteractionFrame
@@ -26,6 +31,7 @@ import ai.xmax.sdk.render.trajectory.TrajectoryBinding
 import ai.xmax.sdk.render.trajectory.TrajectoryRegistry
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
+import android.content.Context
 import androidx.annotation.MainThread
 import androidx.compose.ui.unit.IntSize
 import java.lang.ref.WeakReference
@@ -34,11 +40,14 @@ import kotlin.concurrent.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 
@@ -53,6 +62,7 @@ import kotlinx.coroutines.withContext
  * @property renderDispatcher The dispatcher for view binding and display updates; defaults to `Dispatchers.Main.immediate`.
  * @property frameDispatcher The bounded, serialized remote audio/video output queue.
  * @property errorListener The media failure callback.
+ * @property context The application context used when the optional beauty processor is enabled.
  */
 internal class RenderController(
     private val rtcManager: RtcManaging,
@@ -60,6 +70,7 @@ internal class RenderController(
     private val renderDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val frameDispatcher: RealtimeMediaFrameDispatcher = RealtimeMediaFrameDispatcher(),
     private val errorListener: (XmaxError) -> Unit = {},
+    private val context: Context? = null,
 ) : RenderControlling {
 
     /**
@@ -96,6 +107,26 @@ internal class RenderController(
     private var remoteTrack: RealtimeVideoTrack? = null
 
     /**
+     * The requested beauty settings retained across result stream changes.
+     */
+    private var beautyOption: RealtimeBeautyOption? = null
+
+    /**
+     * The current stream's active transformation.
+     */
+    private var beautySession: RealtimeBeautySession? = null
+
+    /**
+     * The recoverable beauty error listener.
+     */
+    private var beautyErrorListener: RealtimeBeautyErrorListener? = null
+
+    /**
+     * Delivers asynchronous beauty failures on the rendering dispatcher.
+     */
+    private val beautyCallbacks = CoroutineScope(SupervisorJob() + renderDispatcher)
+
+    /**
      * Sets serialized remote audio/video output without changing playback.
      *
      * @param listener The output listener, or null to unregister it.
@@ -120,6 +151,119 @@ internal class RenderController(
     }
 
     /**
+     * Sets the effect on the render dispatcher and retains it across result streams.
+     *
+     * @param option The requested effect strengths, or null to restore the original result.
+     */
+    override suspend fun setRealtimeBeauty(
+        option: RealtimeBeautyOption?,
+    ) = withContext(renderDispatcher) {
+        operationLock.withLock {
+            val enabledOption = option?.takeIf { it.isEnabled }
+            if (beautyOption == enabledOption &&
+                (enabledOption == null || generation == null || beautySession != null)
+            ) return@withLock
+
+            if (enabledOption != null && !XmaxBeautyFactory.isSupported()) {
+                throw XmaxError(
+                    XmaxErrorCode.OPERATION_NOT_ALLOWED,
+                    "Generated video beauty requires Android 11 or later",
+                )
+            }
+
+            val next = enabledOption?.takeIf { generation != null }?.let(::createBeautySession)
+
+            beautyOption = enabledOption
+            replaceBeautySession(next)
+        }
+    }
+
+    /**
+     * Replaces the listener used for recoverable processing failures.
+     *
+     * @param listener The listener, or null to unregister it.
+     */
+    override suspend fun setRealtimeBeautyErrorListener(
+        listener: RealtimeBeautyErrorListener?,
+    ) = withContext(renderDispatcher) {
+        operationLock.withLock { beautyErrorListener = listener }
+    }
+
+    /**
+     * Creates a processor for one result stream and handles failures from its active session.
+     *
+     * @param option The selected effect strengths.
+     * @return The processing session for the stream.
+     */
+    private fun createBeautySession(
+        option: RealtimeBeautyOption,
+    ): RealtimeBeautySession {
+        val processor = XmaxBeautyFactory.create(
+            checkNotNull(context),
+            option,
+        )
+        lateinit var session: RealtimeBeautySession
+        session = RealtimeBeautySession(processor) { error ->
+            beautyCallbacks.launch {
+                val listener = operationLock.withLock {
+                    if (beautySession !== session) return@launch
+                    replaceBeautySession(null)
+                    beautyErrorListener
+                }
+                reportBeautyFailure(
+                    error,
+                    listener,
+                )
+            }
+        }
+        return session
+    }
+
+    /**
+     * Switches shared frame processing and rebinds the preview if a result is ready.
+     *
+     * @param next The new session, or null to restore the original result.
+     */
+    private fun replaceBeautySession(
+        next: RealtimeBeautySession?,
+    ) {
+        val previous = beautySession
+        beautySession = next
+        frameDispatcher.setBeautySession(next)
+        if (previous != null) runCatching { previous.close() }
+        val view = remoteView?.get() ?: return
+        if (generation?.isReady == true) bindBeautyPreview(view)
+        else view.setProcessedResultPreviewEnabled(false)
+    }
+
+    /**
+     * Routes processed frames to the overlay when beauty is active.
+     *
+     * @param view The bound result video view.
+     */
+    private fun bindBeautyPreview(
+        view: XmaxRealtimeVideoView,
+    ) {
+        frameDispatcher.setPreviewListener(null)
+        val preview = view.setProcessedResultPreviewEnabled(beautySession != null)
+        if (preview != null) frameDispatcher.setPreviewListener(preview::submit)
+    }
+
+    /**
+     * Logs a recoverable processing error and notifies the registered listener.
+     *
+     * @param error The processing failure.
+     * @param listener The listener captured for this failure, if registered.
+     */
+    private fun reportBeautyFailure(
+        error: XmaxError,
+        listener: RealtimeBeautyErrorListener?,
+    ) {
+        XmaxLogger.render.warn(message = { "Generated video beauty failed (${error.message})" })
+        runCatching { listener?.onError(error) }
+    }
+
+    /**
      * Sets the subscribed remote stream; null unbinds it.
      *
      * @param stream The remote stream identified by room and user.
@@ -134,6 +278,8 @@ internal class RenderController(
         frameDispatcher.setGeneration(next)
         previous?.ready?.cancel(CancellationException("Remote generation was replaced"))
         remoteView?.get()?.invalidateVideoPresentation()
+        frameDispatcher.setPreviewListener(null)
+        replaceBeautySession(null)
 
         try {
             if (previous != null) {
@@ -166,6 +312,25 @@ internal class RenderController(
             }
 
             if (next != null) {
+                beautyOption?.let { option ->
+                    try {
+                        replaceBeautySession(createBeautySession(option))
+                    } catch (error: Exception) {
+                        val failure = XmaxError(
+                            XmaxErrorCode.MEDIA_ERROR,
+                            "Could not start generated video beauty",
+                            cause = error,
+                        )
+                        beautyCallbacks.launch {
+                            if (operationLock.withLock { generation === next }) {
+                                reportBeautyFailure(
+                                    failure,
+                                    operationLock.withLock { beautyErrorListener },
+                                )
+                            }
+                        }
+                    }
+                }
                 // Register frames after the target publisher is confirmed; never reuse the previous task's first-frame flag, even for the same stream.
                 rtcManager.setRemoteVideoFrameListener(
                     next.stream,
@@ -234,6 +399,7 @@ internal class RenderController(
             error: Throwable,
         ) {
             frameDispatcher.setGeneration(null)
+            replaceBeautySession(null)
             next?.ready?.completeExceptionally(error)
             throw error
         }
@@ -350,6 +516,7 @@ internal class RenderController(
         if (remoteView?.get() !== view) return
 
         view.invalidateVideoPresentation()
+        frameDispatcher.setPreviewListener(null)
         remoteView = null
         generation?.takeIf { it.isReady }?.let { rtcManager.unbindRemoteVideo(it.stream) }
     }
@@ -410,6 +577,7 @@ internal class RenderController(
             view.rtcRenderView,
             remoteContentMode,
         )
+        bindBeautyPreview(view)
     }
 
     /**

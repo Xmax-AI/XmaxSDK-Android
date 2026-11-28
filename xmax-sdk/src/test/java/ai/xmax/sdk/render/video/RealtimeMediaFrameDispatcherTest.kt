@@ -13,6 +13,9 @@ package ai.xmax.sdk.render.video
 
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.RealtimeMediaFrame
+import ai.xmax.sdk.RealtimeBeautyPixels
+import ai.xmax.sdk.RealtimeBeautyProcessor
+import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import java.util.concurrent.CountDownLatch
@@ -98,6 +101,152 @@ class RealtimeMediaFrameDispatcherTest {
     }
 
     @Test
+    fun `a preview alone receives video without enabling the app media listener`() = runTest {
+        val dispatcher = RealtimeMediaFrameDispatcher(StandardTestDispatcher(testScheduler))
+        val generation = Any()
+        val times = mutableListOf<Long>()
+        dispatcher.setGeneration(generation)
+        dispatcher.setBeautySession(beautySession())
+        dispatcher.setPreviewListener { times += it.presentationTimeUs }
+
+        dispatcher.dispatchAudio(
+            generation,
+            RtcRemoteAudioFrame(
+                ByteArray(960),
+                48_000,
+                1,
+                480,
+                1_000,
+            ),
+        )
+        dispatcher.dispatch(
+            generation,
+            Frame(2),
+        )
+        runCurrent()
+
+        assertFalse(dispatcher.hasListener)
+        assertEquals(
+            listOf(2L),
+            times,
+        )
+    }
+
+    @Test
+    fun `changing preview receivers keeps the original video queue and recording timeline`() = runTest {
+        val dispatcher = RealtimeMediaFrameDispatcher(StandardTestDispatcher(testScheduler))
+        val generation = Any()
+        val events = mutableListOf<RealtimeMediaFrame>()
+        val preview = mutableListOf<RealtimeVideoFrame>()
+        val previousPreview = mutableListOf<RealtimeVideoFrame>()
+        dispatcher.setGeneration(generation)
+        dispatcher.setBeautySession(beautySession())
+        dispatcher.setListener { events += it }
+        dispatcher.setPreviewListener { previousPreview += it }
+        dispatcher.dispatch(
+            generation,
+            Frame(1),
+        )
+
+        dispatcher.setPreviewListener { preview += it }
+        val shared = Frame(2)
+        dispatcher.dispatch(
+            generation,
+            shared,
+        )
+        runCurrent()
+        dispatcher.setPreviewListener(null)
+        dispatcher.setBeautySession(null)
+        dispatcher.dispatch(
+            generation,
+            Frame(3),
+        )
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                1L,
+                2L,
+                3L,
+            ),
+            events.map { it.presentationTimeUs },
+        )
+        assertTrue(previousPreview.isEmpty())
+        assertEquals(
+            listOf(
+                true,
+                false,
+                false,
+            ),
+            events.map { it.isDiscontinuous },
+        )
+        assertEquals(
+            1,
+            events.map { it.streamID }.toSet().size,
+        )
+        assertEquals(
+            1,
+            shared.copies,
+        )
+        assertSame(
+            (events[1].content as RealtimeMediaFrame.Content.Video).frame,
+            preview.single(),
+        )
+        assertEquals(
+            144,
+            preview.single().yData.get(0).toInt() and 0xff,
+        )
+        assertEquals(
+            0,
+            (events.last().content as RealtimeMediaFrame.Content.Video).frame.yData.get(0).toInt(),
+        )
+    }
+
+    @Test
+    fun `processor failure falls back to original pixels and notifies once`() = runTest {
+        val dispatcher = RealtimeMediaFrameDispatcher(StandardTestDispatcher(testScheduler))
+        val generation = Any()
+        val errors = mutableListOf<XmaxError>()
+        val recorded = mutableListOf<RealtimeMediaFrame>()
+        val displayed = mutableListOf<RealtimeVideoFrame>()
+        val failing = object : RealtimeBeautyProcessor {
+            override suspend fun process(
+                frame: RealtimeVideoFrame,
+            ): RealtimeBeautyPixels =
+                error("Processor unavailable")
+
+            override fun close() = Unit
+        }
+        dispatcher.setGeneration(generation)
+        dispatcher.setBeautySession(RealtimeBeautySession(failing) { errors += it })
+        dispatcher.setListener { recorded += it }
+        dispatcher.setPreviewListener { displayed += it }
+        dispatcher.dispatch(
+            generation,
+            Frame(1),
+        )
+        dispatcher.dispatch(
+            generation,
+            Frame(2),
+        )
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                1L,
+                2L,
+            ),
+            recorded.map { it.presentationTimeUs },
+        )
+        assertTrue(recorded.all { (it.content as RealtimeMediaFrame.Content.Video).frame.yData.get(0) == 0.toByte() })
+        assertTrue(displayed.isEmpty())
+        assertEquals(
+            "Processor unavailable",
+            errors.single().message,
+        )
+    }
+
+    @Test
     fun `overflow accounts for running callbacks and marks only the discarded track discontinuous`() = runTest {
         val dispatcher = RealtimeMediaFrameDispatcher(StandardTestDispatcher(testScheduler), maximumPackets = 2)
         val generation = Any()
@@ -179,4 +328,23 @@ class RealtimeMediaFrameDispatcherTest {
             return RealtimeVideoFrame(2, 2, timestamp, null, 0, ByteArray(4), ByteArray(1), ByteArray(1))
         }
     }
+
+    private fun beautySession() = RealtimeBeautySession(
+        processor = object : RealtimeBeautyProcessor {
+            override suspend fun process(
+                frame: RealtimeVideoFrame,
+            ): RealtimeBeautyPixels =
+                RealtimeBeautyPixels(
+                    ByteArray(4) { 144.toByte() },
+                    ByteArray(1),
+                    ByteArray(1),
+                )
+
+            override fun close() = Unit
+        },
+        onFailure = { throw AssertionError(
+            "Unexpected processing failure",
+            it,
+        ) },
+    )
 }

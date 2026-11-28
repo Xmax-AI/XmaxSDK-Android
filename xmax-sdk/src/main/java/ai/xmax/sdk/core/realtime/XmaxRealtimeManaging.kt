@@ -161,6 +161,34 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
+     * Configures beauty for the generated result shared by SDK views and media frame listeners.
+     *
+     * Beauty is off by default and can be enabled on Android 11 and later. Strengths can be set
+     * before generation, persist across reconnection, and are cleared by [close]. A null or all-zero
+     * configuration restores the original result.
+     *
+     * @param option The beauty strengths for the generated result.
+     * @throws XmaxError If beauty is enabled on a device running an older Android version.
+     */
+    public suspend fun setRealtimeBeauty(
+        option: RealtimeBeautyOption? = null,
+    ) {
+        if (option?.isEnabled == true) throw XmaxError(
+            XmaxErrorCode.OPERATION_NOT_ALLOWED,
+            "Generated video beauty is unavailable",
+        )
+    }
+
+    /**
+     * Sets the listener for recoverable runtime beauty failures.
+     *
+     * @param listener The main-thread error listener, or null to remove it.
+     */
+    public suspend fun setRealtimeBeautyErrorListener(
+        listener: RealtimeBeautyErrorListener?,
+    ) = Unit
+
+    /**
      * Sets the network quality listener.
      *
      * @param listener The uplink and downlink quality handler, or null to remove it.

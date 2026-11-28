@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 
 /**
  * Implements the public realtime API and sequences media, connection, and generation workflows.
@@ -314,6 +315,26 @@ internal class XmaxRealtimeManager(
     ) {
         renderController.setRemoteMediaFrameListener(listener)
     }
+
+    /**
+     * Configures beauty for generated results through the render controller.
+     *
+     * @param option The requested strengths, or null to restore the original result.
+     */
+    override suspend fun setRealtimeBeauty(
+        option: RealtimeBeautyOption?,
+    ) =
+        renderController.setRealtimeBeauty(option)
+
+    /**
+     * Registers the main-thread listener for recoverable beauty failures.
+     *
+     * @param listener The listener, or null to unregister it.
+     */
+    override suspend fun setRealtimeBeautyErrorListener(
+        listener: RealtimeBeautyErrorListener?,
+    ) =
+        renderController.setRealtimeBeautyErrorListener(listener)
 
     /**
      * Sets the network quality listener.
@@ -1183,7 +1204,14 @@ internal class XmaxRealtimeManager(
      */
     override suspend fun close() {
         invalidateQualitySamples()
-        lifecycleManager.terminate(TerminationScope.ALL)
+        try {
+            lifecycleManager.terminate(TerminationScope.ALL)
+        } finally {
+            withContext(NonCancellable) {
+                renderController.setRealtimeBeautyErrorListener(null)
+                renderController.setRealtimeBeauty(null)
+            }
+        }
     }
 
     /**
@@ -1298,6 +1326,7 @@ internal class XmaxRealtimeManager(
 
         val sampleAt = qualityNow()
         qualityScope.launch {
+
             /**
              * Discards samples only while their original generation and foreground revision remain current.
              */

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="realtime_beauty">Beauty</string>
+    <string name="realtime_result_beauty">Result beauty</string>
+    <string name="realtime_result_beauty_smoothness">Smoothing</string>
+    <string name="realtime_result_beauty_lightening">Lightening</string>
+    <string name="realtime_result_beauty_sharpness">Sharpening</string>
+    <string name="realtime_result_beauty_redness">Redness</string>
+    <string name="realtime_result_beauty_reset">Reset</string>
+    <string name="realtime_result_beauty_done">Done</string>
+    <string name="realtime_result_beauty_requires_android">Requires Android 11 or later.</string>
+    <string name="realtime_result_beauty_failed">Unable to change result beauty</string>
+</resources>

@@ -5,4 +5,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application>
+        <service
+            android:name=".beauty.RealtimeBeautyService"
+            android:exported="false"
+            android:process=":xmax_beauty" />
+    </application>
 </manifest>

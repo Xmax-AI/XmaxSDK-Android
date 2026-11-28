@@ -197,6 +197,7 @@ internal object XmaxRealtimeFactory {
             rtcManager,
             frameDispatcher = callbacks.remoteMediaFrames,
             errorListener = onError,
+            context = context.applicationContext,
         )
         val streamController = StreamController(
             rtcManager = rtcManager,

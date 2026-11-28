@@ -347,6 +347,7 @@ public fun RealtimeScreen(
     }
     var isAudioMuted by remember { mutableStateOf(false) }
     var isAudioVolumeMenuVisible by remember { mutableStateOf(false) }
+    var isBeautyPanelVisible by remember(realtimeManager) { mutableStateOf(false) }
     var statisticsVisible by remember { mutableStateOf(false) }
     var uplinkStatistics by remember(realtimeManager) { mutableStateOf<UplinkVideoStatistics?>(null) }
     var downlinkStatistics by remember(realtimeManager) { mutableStateOf<DownlinkVideoStatistics?>(null) }
@@ -1148,6 +1149,17 @@ public fun RealtimeScreen(
                         .padding(end = 8.dp, top = 8.dp),
                 ) {
                     OverlayAction(
+                        label = xLabText(R.string.realtime_beauty),
+                        modifier = Modifier.semantics { selected = isBeautyPanelVisible },
+                        onClick = { isBeautyPanelVisible = !isBeautyPanelVisible },
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.realtime_beauty),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    OverlayAction(
                         label = xLabText(R.string.realtime_devices),
                         modifier = Modifier,
                         onClick = { isDeviceListVisible = true },
@@ -1313,6 +1325,8 @@ public fun RealtimeScreen(
                 MediaTopMenu(
                     statisticsVisible = statisticsVisible,
                     onStatisticsClick = { statisticsVisible = !statisticsVisible },
+                    beautyPanelVisible = isBeautyPanelVisible,
+                    onBeautyClick = { isBeautyPanelVisible = !isBeautyPanelVisible },
                     showsAudioControls = currentSource.isVideoInput,
                     recordingState = if (recordingPermissionRequest != null) RecordingState.PREPARING else recordingState,
                     onRecordingClick = ::toggleRecording,
@@ -1345,6 +1359,23 @@ public fun RealtimeScreen(
                     },
                 )
             }
+
+            val portraitCamera = currentSource is RealtimeSource.Camera && !isLandscape
+            ResultBeautyPanel(
+                manager = realtimeManager,
+                mediaReady = preparedSource == currentSource && !isSuspendedForBackground,
+                visible = isBeautyPanelVisible,
+                horizontal = isLandscape,
+                onDismiss = { isBeautyPanelVisible = false },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(
+                        top = if (portraitCamera) 8.dp else 68.dp,
+                        end = if (portraitCamera) 74.dp else 12.dp,
+                        bottom = 4.dp,
+                    ),
+            )
         }
 
         RealtimeControlPanel(
@@ -1582,6 +1613,8 @@ private fun SdkRealtimePreview(
 private fun MediaTopMenu(
     statisticsVisible: Boolean,
     onStatisticsClick: () -> Unit,
+    beautyPanelVisible: Boolean,
+    onBeautyClick: () -> Unit,
     showsAudioControls: Boolean,
     recordingState: RecordingState,
     onRecordingClick: () -> Unit,
@@ -1605,6 +1638,17 @@ private fun MediaTopMenu(
             onClick = onStatisticsClick,
         ) {
             StatisticsGlyph(statisticsVisible, Modifier.size(17.dp))
+        }
+        MediaTopAction(
+            label = xLabText(R.string.realtime_beauty),
+            modifier = Modifier.semantics { selected = beautyPanelVisible },
+            onClick = onBeautyClick,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.realtime_beauty),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
         }
         if (showsAudioControls) {
             val saving = recordingState == RecordingState.SAVING
@@ -1728,13 +1772,13 @@ private fun AudioVolumeMenu(
         containerColor = Color(0xFF1C1C1E),
     ) {
         if (localVolume != null && onLocalVolumeChange != null) {
-            AudioVolumeSliderRow(
+            RealtimeSliderRow(
                 label = xLabText(R.string.realtime_local_volume),
                 value = localVolume,
                 onValueChange = onLocalVolumeChange,
             )
         }
-        AudioVolumeSliderRow(
+        RealtimeSliderRow(
             label = xLabText(R.string.realtime_remote_volume),
             value = remoteVolume,
             onValueChange = onRemoteVolumeChange,
@@ -1742,14 +1786,25 @@ private fun AudioVolumeMenu(
     }
 }
 
+/**
+ * Displays a labeled realtime control and its current percentage.
+ *
+ * @param label The control's localized name.
+ * @param value The current strength from 0 to 1.
+ * @param onValueChange Updates the value as the slider moves.
+ * @param onValueChangeFinished Runs once the current adjustment ends.
+ * @param modifier Positions the control within its panel.
+ */
 @Composable
-private fun AudioVolumeSliderRow(
+internal fun RealtimeSliderRow(
     label: String,
     value: Float,
     onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
@@ -1775,10 +1830,12 @@ private fun AudioVolumeSliderRow(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = 0f..1f,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp),
+                .height(28.dp)
+                .semantics { contentDescription = label },
             colors = SliderDefaults.colors(
                 thumbColor = Color(0xFFFF2E88),
                 activeTrackColor = Color(0xFFFF2E88),

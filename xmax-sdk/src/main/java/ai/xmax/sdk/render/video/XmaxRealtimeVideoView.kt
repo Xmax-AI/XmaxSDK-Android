@@ -14,6 +14,7 @@ import ai.xmax.sdk.render.trajectory.TrajectoryBinding
 import ai.xmax.sdk.render.trajectory.TrajectoryOverlayView
 import ai.xmax.sdk.render.trajectory.TrajectoryRegistry
 import ai.xmax.sdk.render.video.FrameReportingTextureView
+import ai.xmax.sdk.render.video.ProcessedResultPreview
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import android.content.Context
@@ -48,6 +49,11 @@ public class XmaxRealtimeVideoView @JvmOverloads constructor(
      * The RTC video view.
      */
     private var renderView: FrameReportingTextureView? = null
+
+    /**
+     * An overlay for processed results shared with media frame observers.
+     */
+    private var processedResultPreview: ProcessedResultPreview? = null
 
     /**
      * The image view displaying still images or decoded local frames.
@@ -229,6 +235,7 @@ public class XmaxRealtimeVideoView @JvmOverloads constructor(
      * Restore local preview before releasing remote rendering resources to avoid a blank frame.
      */
     internal fun invalidateVideoPresentation() {
+        setProcessedResultPreviewEnabled(false)
         renderGeneration += 1L
         isFrameDisplayEnabled = false
         hasDisplayedFrame = false
@@ -236,6 +243,41 @@ public class XmaxRealtimeVideoView @JvmOverloads constructor(
         pendingFrameDisplay = null
         renderView?.onFrameDisplayed = null
         track?.let { frameInvalidationHandler?.invoke(it) }
+    }
+
+    /**
+     * Attaches a processed result overlay below trajectory rendering.
+     *
+     * @param enabled Whether shared processed video is available for the current track.
+     * @return The attached preview, or null when displaying the original result alone.
+     */
+    internal fun setProcessedResultPreviewEnabled(
+        enabled: Boolean,
+    ): ProcessedResultPreview? {
+        val current = processedResultPreview
+        if (!enabled) {
+            if (current != null) {
+                processedResultPreview = null
+                current.close()
+                removeView(current.view)
+            }
+            return null
+        }
+        if (current != null) return current
+        return ProcessedResultPreview(
+            context,
+            videoContentMode,
+        ).also { preview ->
+            processedResultPreview = preview
+            addView(
+                preview.view,
+                indexOfChild(trajectoryOverlayView),
+                LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
     }
 
     /**

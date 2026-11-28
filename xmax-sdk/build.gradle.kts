@@ -66,13 +66,16 @@ kotlin {
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
+    val agoraVersion = providers.gradleProperty("AGORA_VERSION").get()
 
     api(composeBom)
     api("androidx.compose.ui:ui")
 
     implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("androidx.core:core:1.16.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
-    implementation("io.agora.rtc:full-rtc-basic:4.6.4")
+    implementation("io.agora.rtc:full-rtc-basic:$agoraVersion")
+    implementation("io.agora.rtc:clear-vision:$agoraVersion")
     compileOnly("com.volcengine:VolcEngineRTC:${providers.gradleProperty("VERTC_VERSION").get()}")
     compileOnly("com.tencent.liteav:LiteAVSDK_TRTC:${providers.gradleProperty("TRTC_VERSION").get()}")
     implementation("com.qcloud.cos:cos-android-lite-nobeacon:5.9.52")

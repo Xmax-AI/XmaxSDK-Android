@@ -13,6 +13,8 @@ package ai.xmax.sdk.render
 import androidx.compose.ui.unit.IntSize
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.RealtimeMediaFrameListener
+import ai.xmax.sdk.RealtimeBeautyErrorListener
+import ai.xmax.sdk.RealtimeBeautyOption
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.media.interaction.InteractionFrame
 
@@ -29,6 +31,24 @@ internal interface RenderControlling {
     fun setRemoteMediaFrameListener(
         listener: RealtimeMediaFrameListener?,
     )
+
+    /**
+     * Applies the generated result beauty settings to the shared video output.
+     *
+     * @param option The effect strengths, or null to restore the original result.
+     */
+    suspend fun setRealtimeBeauty(
+        option: RealtimeBeautyOption?,
+    ) = Unit
+
+    /**
+     * Sets the callback for recoverable result beauty errors.
+     *
+     * @param listener The error callback, or null to unregister it.
+     */
+    suspend fun setRealtimeBeautyErrorListener(
+        listener: RealtimeBeautyErrorListener?,
+    ) = Unit
 
     /**
      * Sets the subscribed remote stream; null unbinds it.

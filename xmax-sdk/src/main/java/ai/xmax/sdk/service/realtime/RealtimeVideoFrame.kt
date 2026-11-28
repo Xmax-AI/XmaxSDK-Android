@@ -69,4 +69,48 @@ public class RealtimeVideoFrame internal constructor(
      * The read-only V chroma plane.
      */
     public val vData: ByteBuffer get() = ByteBuffer.wrap(v).asReadOnlyBuffer()
+
+    /**
+     * Verifies that the processed output matches the frame's I420 plane sizes.
+     *
+     * @param pixels The independently owned output planes.
+     * @return True when each plane has the expected size in bytes.
+     */
+    internal fun hasSamePlaneSizes(
+        pixels: RealtimeBeautyPixels,
+    ): Boolean =
+        pixels.y.size == y.size && pixels.u.size == u.size && pixels.v.size == v.size
+
+    /**
+     * Creates a frame with processed planes and the original presentation metadata.
+     *
+     * @param pixels The processed planes transferred to the resulting frame.
+     * @return The processed frame on the original timeline.
+     */
+    internal fun withBeautyPixels(
+        pixels: RealtimeBeautyPixels,
+    ): RealtimeVideoFrame = RealtimeVideoFrame(
+        width,
+        height,
+        presentationTimeUs,
+        durationUs,
+        rotationDegrees,
+        pixels.y,
+        pixels.u,
+        pixels.v,
+    )
+
+    /**
+     * Allows internal code to read the stored I420 arrays without copying.
+     *
+     * @param action The reader, which must not modify the arrays.
+     * @return The reader's result.
+     */
+    internal fun <T> withI420Planes(
+        action: (ByteArray, ByteArray, ByteArray) -> T,
+    ): T = action(
+        y,
+        u,
+        v,
+    )
 }

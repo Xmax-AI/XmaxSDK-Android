@@ -12,6 +12,7 @@ package ai.xmax.sdk.render.video
 
 import ai.xmax.sdk.RealtimeMediaFrame
 import ai.xmax.sdk.RealtimeMediaFrameListener
+import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
@@ -53,6 +54,21 @@ internal class RealtimeMediaFrameDispatcher(
      * The application's current remote media receiver.
      */
     private var listener: RealtimeMediaFrameListener? = null
+
+    /**
+     * The internal, video-only preview receiver.
+     */
+    private var previewListener: ((RealtimeVideoFrame) -> Unit)? = null
+
+    /**
+     * The preview registration revision, independent of application output.
+     */
+    private var previewVersion = 0L
+
+    /**
+     * The transformation shared by the SDK preview and the application's video readback.
+     */
+    private var beautySession: RealtimeBeautySession? = null
 
     /**
      * The current remote stream binding identity.
@@ -136,6 +152,29 @@ internal class RealtimeMediaFrameDispatcher(
     }
 
     /**
+     * Replaces the preview receiver without changing audio output or the application timeline.
+     *
+     * @param listener The preview receiver, or null to stop preview processing.
+     */
+    fun setPreviewListener(
+        listener: ((RealtimeVideoFrame) -> Unit)?,
+    ) = synchronized(lock) {
+        previewListener = listener
+        previewVersion++
+    }
+
+    /**
+     * Replaces the transformation without resetting audio or the application timeline.
+     *
+     * @param session The processor for the current result stream, or null to deliver original video.
+     */
+    fun setBeautySession(
+        session: RealtimeBeautySession?,
+    ) = synchronized(lock) {
+        beautySession = session
+    }
+
+    /**
      * Starts a fresh shared timeline for a remote stream binding.
      *
      * @param generation The current binding identity, or null to stop output.
@@ -170,7 +209,7 @@ internal class RealtimeMediaFrameDispatcher(
         generation: Any,
         frame: RtcRemoteVideoFrame,
     ): Unit = synchronized(lock) {
-        if (this.generation !== generation || listener == null) return
+        if (this.generation !== generation || (listener == null && (previewListener == null || beautySession == null))) return
 
         val bytes = frame.width.toLong() * frame.height +
             2L * ((frame.width.toLong() + 1) / 2) * ((frame.height.toLong() + 1) / 2)
@@ -259,6 +298,8 @@ internal class RealtimeMediaFrameDispatcher(
         pending.addLast(
             Pending(
                 version,
+                previewVersion,
+                beautySession.takeIf { event.content is RealtimeMediaFrame.Content.Video },
                 event,
                 bytes,
             ),
@@ -275,26 +316,51 @@ internal class RealtimeMediaFrameDispatcher(
     /**
      * Delivers current events in FIFO order and releases retained payload accounting.
      */
-    private fun drain() {
+    private suspend fun drain() {
         while (true) {
-            val delivery = synchronized(lock) {
+            val next = synchronized(lock) {
                 val next = pending.removeFirstOrNull()
                 if (next == null) {
                     draining = false
                     return
                 }
-                next to listener.takeIf { next.version == version && next.event.streamID == streamID }
+                next
             }
             try {
-                delivery.second?.onFrame(delivery.first.event)
-            } catch (
-                error: Throwable,
-            ) {
-                XmaxLogger.render.warn(message = { "Remote media frame listener failed: ${error.message}" })
+                val event = next.event
+                val video = event.content as? RealtimeMediaFrame.Content.Video
+                val transformation = synchronized(lock) {
+                    next.beautySession.takeIf { it === beautySession && event.streamID == streamID }
+                }
+                val processed = video?.let { transformation?.process(it.frame) }
+                val delivery = synchronized(lock) {
+                    val current = event.streamID == streamID
+                    Delivery(
+                        processed.takeIf { current && transformation === beautySession },
+                        listener.takeIf { current && next.version == version },
+                        previewListener.takeIf { current && next.previewVersion == previewVersion },
+                    )
+                }
+                val processedFrame = delivery.processed
+                if (processedFrame != null) {
+                    runCatching { delivery.preview?.invoke(processedFrame) }
+                        .onFailure { error ->
+                            XmaxLogger.render.warn(message = { "Remote preview frame listener failed: ${error.message}" })
+                        }
+                }
+                val output = if (processedFrame == null) event else RealtimeMediaFrame(
+                    event.streamID,
+                    event.isDiscontinuous,
+                    RealtimeMediaFrame.Content.Video(processedFrame),
+                )
+                runCatching { delivery.media?.onFrame(output) }
+                    .onFailure { error ->
+                        XmaxLogger.render.warn(message = { "Remote media frame listener failed: ${error.message}" })
+                    }
             } finally {
                 synchronized(lock) {
                     retainedPackets--
-                    retainedBytes -= delivery.first.bytes
+                    retainedBytes -= next.bytes
                 }
             }
         }
@@ -304,12 +370,29 @@ internal class RealtimeMediaFrameDispatcher(
      * An event retained for one listener revision.
      *
      * @property version The listener revision owning this event.
+     * @property previewVersion The preview receiver revision owning this event.
+     * @property beautySession The transformation active when the original pixels were captured.
      * @property event The owned audio or video event.
      * @property bytes The retained payload size.
      */
     private data class Pending(
         val version: Long,
+        val previewVersion: Long,
+        val beautySession: RealtimeBeautySession?,
         val event: RealtimeMediaFrame,
         val bytes: Long,
+    )
+
+    /**
+     * The receivers captured for an event when delivery begins.
+     *
+     * @property processed The shared processed frame, when the transformation is still current.
+     * @property media The application receiver for the event.
+     * @property preview The preview receiver for frames of this revision.
+     */
+    private data class Delivery(
+        val processed: RealtimeVideoFrame?,
+        val media: RealtimeMediaFrameListener?,
+        val preview: ((RealtimeVideoFrame) -> Unit)?,
     )
 }

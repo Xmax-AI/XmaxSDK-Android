@@ -318,6 +318,30 @@ realtime.close()
 
 Omit `camera` to prefer the front camera. Use `captureFormat = RealtimeCameraCaptureFormat(3840, 2160)` to prefer 4K input while keeping the output dimensions set by `videoFormat`. Use `mirror` to override automatic mirroring and `warmupMs` to set a warmup period that overlaps session setup and room entry.
 
+### Realtime beauty
+
+Realtime beauty is included in `ai.xmax:xmax-sdk` and is off by default. It processes
+decoded result frames on Android 11 or later for Agora, VeRTC, and TRTC sessions.
+SDK previews, remote video frame callbacks, and recordings from those callbacks share the processed result.
+
+```kotlin
+import ai.xmax.sdk.RealtimeBeautyOption
+
+realtime.setRealtimeBeautyErrorListener { error -> handleBeautyError(error) }
+realtime.setRealtimeBeauty(
+    RealtimeBeautyOption(
+        smoothness = 0.6f,
+        lightening = 0.3f,
+    ),
+)
+
+// Restore original result frames.
+realtime.setRealtimeBeauty(null)
+```
+
+Settings can be applied before a result is available. Processing failures restore the original video
+and report through the beauty error listener.
+
 <br>
 
 ## Example Project
