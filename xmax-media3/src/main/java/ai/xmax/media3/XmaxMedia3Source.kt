@@ -13,20 +13,24 @@ package ai.xmax.media3
 import ai.xmax.sdk.*
 import android.content.Context
 import android.graphics.SurfaceTexture
+import android.media.MediaFormat
 import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.VideoSize
+import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * A Media3 source supplying playback video and PCM audio for realtime generation.
@@ -174,24 +178,82 @@ public class XmaxMedia3Source(
             playbackFailure = error
             sink?.reportError(error)
         }
+    }
+
+    /**
+     * Updates the bridge on the playback thread before the decoder releases a frame.
+     */
+    private val frameMetadataListener = object : VideoFrameMetadataListener {
 
         /**
-         * Updates display dimensions used by preview and frame output.
-         *
-         * @param videoSize The rotated display dimensions.
+         * Media3 input format most recently sent to the bridge.
          */
-        override fun onVideoSizeChanged(
-            videoSize: VideoSize,
+        private var lastFormat: Format? = null
+
+        /**
+         * Codec output format most recently sent to the bridge.
+         */
+        private var lastCodecFormat: MediaFormat? = null
+
+        /**
+         * Queues each format change before its first frame reaches the decoder surface.
+         */
+        override fun onVideoFrameAboutToBeRendered(
+            presentationTimeUs: Long,
+            releaseTimeNs: Long,
+            format: Format,
+            mediaFormat: MediaFormat?,
         ) {
+            if (format === lastFormat && mediaFormat === lastCodecFormat) return
+            lastFormat = format
+            lastCodecFormat = mediaFormat
+
+            val width = mediaFormat?.visibleLength(
+                "crop-left",
+                "crop-right",
+                MediaFormat.KEY_WIDTH,
+                format.width,
+            ) ?: format.width
+            val height = mediaFormat?.visibleLength(
+                "crop-top",
+                "crop-bottom",
+                MediaFormat.KEY_HEIGHT,
+                format.height,
+            ) ?: format.height
+            if (width <= 0 || height <= 0) return
+
+            val pixelRatio = format.pixelWidthHeightRatio
+            val rotated = format.rotationDegrees == 90 || format.rotationDegrees == 270
+            val displayWidth = if (rotated) height / pixelRatio else width * pixelRatio
             bridge.videoSize(
-                (videoSize.width * videoSize.pixelWidthHeightRatio).toInt(),
-                videoSize.height,
+                displayWidth.roundToInt().coerceAtLeast(1),
+                if (rotated) width else height,
             )
         }
     }
 
     /**
+     * Returns one visible axis length, accounting for padding added by the codec.
+     */
+    private fun MediaFormat.visibleLength(
+        cropStart: String,
+        cropEnd: String,
+        axis: String,
+        fallback: Int,
+    ): Int = if (containsKey(cropStart) && containsKey(cropEnd)) {
+        getInteger(cropEnd) - getInteger(cropStart) + 1
+    } else {
+        MediaFormatUtil.getInteger(
+            this,
+            axis,
+            fallback,
+        )
+    }
+
+    /**
      * Attaches a player to this external source.
+     *
+     * The source uses the player's video-frame metadata listener to size decoded frames.
      *
      * @param player The local preview and decoding player.
      */
@@ -202,6 +264,7 @@ public class XmaxMedia3Source(
         val surface = bridge.surface()
         this@XmaxMedia3Source.player = player
         player.addListener(listener)
+        player.setVideoFrameMetadataListener(frameMetadataListener)
         player.setVideoSurface(surface)
         player.volume = if (muted) 0f else volume
     }
@@ -361,7 +424,12 @@ public class XmaxMedia3Source(
         inputFormat = null
         onPreviewFrame = null
         previewHost?.let(::detachPreview)
-        player?.removeListener(listener)
+        player?.let { attached ->
+            if (!attached.isReleased) {
+                attached.clearVideoFrameMetadataListener(frameMetadataListener)
+                attached.removeListener(listener)
+            }
+        }
         player = null
         bridge.release()
     }

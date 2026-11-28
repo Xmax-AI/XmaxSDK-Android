@@ -139,14 +139,14 @@ internal class DecoderSurfaceBridge(
     private var previewHeight = 1
 
     /**
-     * The player-reported video width, in pixels.
+     * The display width from the decoder's frame metadata, in pixels.
      */
-    private var videoWidth = 1
+    private var videoWidth = 0
 
     /**
-     * The player-reported video height, in pixels.
+     * The display height from the decoder's frame metadata, in pixels.
      */
-    private var videoHeight = 1
+    private var videoHeight = 0
 
     /**
      * The preview scaling mode.
@@ -225,7 +225,7 @@ internal class DecoderSurfaceBridge(
     suspend fun surface(): Surface = ready.await()
 
     /**
-     * Updates the decoded video's actual dimensions.
+     * Queues the video display dimensions before the decoder releases the matching format.
      *
      * @param width The frame width, in pixels.
      * @param height The frame height, in pixels.
@@ -233,7 +233,12 @@ internal class DecoderSurfaceBridge(
     fun videoSize(
         width: Int,
         height: Int,
-    ) { handler.post { videoWidth = width.coerceAtLeast(1); videoHeight = height.coerceAtLeast(1) } }
+    ) {
+        handler.post {
+            videoWidth = width
+            videoHeight = height
+        }
+    }
 
     /**
      * Sets the preview texture, dimensions, and scaling mode.
@@ -468,7 +473,7 @@ internal class DecoderSurfaceBridge(
         GLES20.glDeleteShader(vertex); GLES20.glDeleteShader(fragment)
         decoderTexture = SurfaceTexture(textureId).apply {
             setOnFrameAvailableListener(
-                { handler.post { guard { render() } } },
+                { guard { render() } },
                 handler,
             )
         }
@@ -482,7 +487,7 @@ internal class DecoderSurfaceBridge(
         makeCurrent(pbuffer)
         val texture = decoderTexture ?: return
         texture.updateTexImage()
-        if (texture.timestamp == lastTextureTimestamp) return
+        if (texture.timestamp == lastTextureTimestamp || videoWidth == 0 || videoHeight == 0) return
 
         lastTextureTimestamp = texture.timestamp
         texture.getTransformMatrix(transform)
