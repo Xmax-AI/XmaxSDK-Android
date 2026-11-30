@@ -223,7 +223,7 @@ internal class RealtimeBeautyService : Service() {
             rtc.setBeautyEffectOptions(
                 true,
                 BeautyOptions(
-                    BeautyOptions.LIGHTENING_CONTRAST_HIGH,
+                    BeautyOptions.LIGHTENING_CONTRAST_NORMAL,
                     data.getFloat("lightening"),
                     data.getFloat("smoothness"),
                     data.getFloat("redness"),
