@@ -23,7 +23,6 @@ import ai.xmax.sdk.service.realtime.RealtimeSessionServicing
 import ai.xmax.sdk.stream.StreamControlling
 import ai.xmax.sdk.stream.room.RtcManagingCall
 import ai.xmax.sdk.stream.room.RtcManagingStub
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.test.runTest
@@ -223,11 +222,11 @@ class XmaxRealtimeConnectionManagerTest {
         assertSame(remoteStream.videoTrack, manager.currentRemoteStream?.videoTrack)
         assertFalse(sessionService.heartbeatStarted)
         assertSame(remoteStream.videoTrack, renderController.registeredTrack)
-        assertEquals(IntSize(704, 1280), renderController.resolvedMediaSize)
+        assertEquals(VideoSize(704, 1280), renderController.resolvedMediaSize)
 
         manager.updateRemoteVideoFormat(RealtimeVideoFormat(528, 960, 24))
         assertEquals(RealtimeVideoFormat(528, 960, 24), remoteStream.videoTrack?.videoFormat)
-        assertEquals(IntSize(704, 1280), renderController.resolvedMediaSize)
+        assertEquals(VideoSize(704, 1280), renderController.resolvedMediaSize)
         assertEquals(1, renderController.registrationCount)
 
         assertEquals("session-id", manager.disconnect())
@@ -327,14 +326,14 @@ private class RenderControllerStub : RenderControlling {
     override fun setRemoteMediaFrameListener(listener: RealtimeMediaFrameListener?) = Unit
     var registeredTrack: RealtimeVideoTrack? = null
     var resetTrack: RealtimeVideoTrack? = null
-    var resolvedMediaSize: IntSize? = null
+    var resolvedMediaSize: VideoSize? = null
     var registrationCount = 0
 
     override fun setRemoteStream(stream: ai.xmax.sdk.foundation.rtc.RemoteStream?) = Unit
 
     override fun registerRemoteTrack(
         track: RealtimeVideoTrack,
-        resolvedMediaSize: IntSize,
+        resolvedMediaSize: VideoSize,
         interactionListener: (InteractionFrame) -> Unit,
     ) {
         registeredTrack = track

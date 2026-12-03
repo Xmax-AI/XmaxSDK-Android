@@ -10,8 +10,8 @@
 
 package ai.xmax.sdk.render.trajectory
 
-import androidx.compose.ui.unit.IntSize
 import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.media.interaction.InteractionFrame
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +24,7 @@ import android.os.Looper
  */
 internal class TrajectoryBinding(
     private val interactionListener: (InteractionFrame) -> Unit,
-    private val resolvedMediaSize: IntSize,
+    private val resolvedMediaSize: VideoSize,
 ) {
 
     /**

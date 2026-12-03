@@ -10,11 +10,11 @@
 
 package ai.xmax.sdk.render
 
-import androidx.compose.ui.unit.IntSize
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.RealtimeMediaFrameListener
 import ai.xmax.sdk.RealtimeBeautyErrorListener
 import ai.xmax.sdk.RealtimeBeautyOption
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.media.interaction.InteractionFrame
 
@@ -68,7 +68,7 @@ internal interface RenderControlling {
      */
     fun registerRemoteTrack(
         track: RealtimeVideoTrack,
-        resolvedMediaSize: IntSize,
+        resolvedMediaSize: VideoSize,
         interactionListener: (InteractionFrame) -> Unit,
     )
 

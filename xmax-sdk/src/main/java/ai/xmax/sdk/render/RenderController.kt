@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.render
 
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.render.video.RealtimeMediaFrameDispatcher
@@ -33,7 +34,6 @@ import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
 import ai.xmax.sdk.render.video.beauty.XmaxBeautyFactory
 import android.content.Context
 import androidx.annotation.MainThread
-import androidx.compose.ui.unit.IntSize
 import java.lang.ref.WeakReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -407,7 +407,7 @@ internal class RenderController(
      */
     override fun registerRemoteTrack(
         track: RealtimeVideoTrack,
-        resolvedMediaSize: IntSize,
+        resolvedMediaSize: VideoSize,
         interactionListener: (InteractionFrame) -> Unit,
     ) {
         operationLock.withLock {

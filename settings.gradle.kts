@@ -34,6 +34,7 @@ dependencyResolutionManagement {
 rootProject.name = "XmaxSDK"
 
 include(":xmax-sdk")
+include(":xmax-compose")
 include(":xmax-trtc")
 include(":xmax-vertc")
 include(":examples:XLab")

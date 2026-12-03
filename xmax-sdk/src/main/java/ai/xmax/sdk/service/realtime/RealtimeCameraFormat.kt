@@ -10,22 +10,20 @@
 
 package ai.xmax.sdk
 
-import androidx.compose.ui.unit.IntSize
-
 /**
  * Predefined camera output dimensions supported by the selected model.
  *
  * @property size The output dimensions, in pixels, without frame rate or bitrate settings.
  */
 public enum class RealtimeCameraFormat(
-    public val size: IntSize,
+    public val size: VideoSize,
 ) {
 
     /**
      * A 16:9 landscape image.
      */
     RESOLUTION_1920X1080(
-        IntSize(
+        VideoSize(
             1_920,
             1_080,
         ),
@@ -35,7 +33,7 @@ public enum class RealtimeCameraFormat(
      * A 9:16 portrait image.
      */
     RESOLUTION_1080X1920(
-        IntSize(
+        VideoSize(
             1_080,
             1_920,
         ),
@@ -45,7 +43,7 @@ public enum class RealtimeCameraFormat(
      * A square image.
      */
     RESOLUTION_1408X1408(
-        IntSize(
+        VideoSize(
             1_408,
             1_408,
         ),
@@ -55,7 +53,7 @@ public enum class RealtimeCameraFormat(
      * A 3:4 portrait image.
      */
     RESOLUTION_1152X1536(
-        IntSize(
+        VideoSize(
             1_152,
             1_536,
         ),
@@ -65,7 +63,7 @@ public enum class RealtimeCameraFormat(
      * A 4:3 landscape image.
      */
     RESOLUTION_1536X1152(
-        IntSize(
+        VideoSize(
             1_536,
             1_152,
         ),
@@ -74,25 +72,25 @@ public enum class RealtimeCameraFormat(
     /**
      * An 11:20 portrait image for X2.1 Flash.
      */
-    RESOLUTION_704X1280(IntSize(704, 1_280)),
+    RESOLUTION_704X1280(VideoSize(704, 1_280)),
 
     /**
      * A 20:11 landscape image for X2.1 Flash.
      */
-    RESOLUTION_1280X704(IntSize(1_280, 704)),
+    RESOLUTION_1280X704(VideoSize(1_280, 704)),
 
     /**
      * A square image for X2.1 Flash.
      */
-    RESOLUTION_960X960(IntSize(960, 960)),
+    RESOLUTION_960X960(VideoSize(960, 960)),
 
     /**
      * A 4:3 landscape image for X2.1 Flash.
      */
-    RESOLUTION_1024X768(IntSize(1_024, 768)),
+    RESOLUTION_1024X768(VideoSize(1_024, 768)),
 
     /**
      * A 3:4 portrait image for X2.1 Flash.
      */
-    RESOLUTION_768X1024(IntSize(768, 1_024)),
+    RESOLUTION_768X1024(VideoSize(768, 1_024)),
 }

@@ -11,12 +11,12 @@
 package ai.xmax.sdk.media.external
 
 import ai.xmax.sdk.*
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.render.video.LocalVideoFramePreview
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.stream.StreamID
 import android.graphics.Bitmap
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -92,7 +92,7 @@ internal class ExternalVideoController(
         val requested = videoFormat ?: original
         requested.validate()
         val size = mediaService.resolveMediaSize(
-            IntSize(
+            VideoSize(
                 requested.width,
                 requested.height,
             ),

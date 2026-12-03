@@ -18,6 +18,7 @@ import ai.xmax.sdk.TrajectoryEffectRendering
 import ai.xmax.sdk.TrajectoryID
 import ai.xmax.sdk.TrajectoryPoint
 import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
@@ -27,7 +28,6 @@ import ai.xmax.sdk.render.trajectory.TrajectoryRegistry
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import androidx.compose.ui.unit.IntSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.lang.reflect.Proxy
@@ -51,7 +51,7 @@ public class RenderControllerFormatTest {
         } as RtcManaging
         val controller = RenderController(rtc)
         val track = RealtimeVideoTrack("remote", RealtimeVideoFormat(800, 600, 24))
-        controller.registerRemoteTrack(track, IntSize(1280, 720)) {}
+        controller.registerRemoteTrack(track, VideoSize(1280, 720)) {}
         try {
             controller.setRemoteStream(RemoteStream("room", "bot"))
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -110,7 +110,7 @@ public class RenderControllerFormatTest {
         } as RtcManaging
         val controller = RenderController(rtc)
         val track = RealtimeVideoTrack("remote", RealtimeVideoFormat(1280, 720, 30))
-        controller.registerRemoteTrack(track, IntSize(1280, 720)) {}
+        controller.registerRemoteTrack(track, VideoSize(1280, 720)) {}
         try {
             controller.setRemoteStream(RemoteStream("room", "first"))
             val first = requireNotNull(sink)

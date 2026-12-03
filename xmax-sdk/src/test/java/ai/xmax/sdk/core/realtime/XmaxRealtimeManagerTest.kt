@@ -28,7 +28,6 @@ import ai.xmax.sdk.stream.quality.QualityVideoFormat
 import ai.xmax.sdk.foundation.rtc.RtcQualityLevel
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,11 +41,11 @@ class XmaxRealtimeManagerTest {
 
     @Test
     fun `generation resolves canvas through the shared injected media service`() = runTest {
-        val requestedSizes = mutableListOf<IntSize>()
+        val requestedSizes = mutableListOf<VideoSize>()
         val service = object : MediaServicing by MediaService() {
-            override fun resolveGenerationSize(size: IntSize): IntSize {
+            override fun resolveGenerationSize(size: VideoSize): VideoSize {
                 requestedSizes += size
-                return IntSize(1408, 1408)
+                return VideoSize(1408, 1408)
             }
         }
         val f = Fixture(StandardTestDispatcher(testScheduler), mediaService = service)
@@ -55,8 +54,8 @@ class XmaxRealtimeManagerTest {
         f.manager.startGeneration(local, RealtimeContext("shared service"))
 
         assertSame(service, f.components.mediaService)
-        assertEquals(listOf(IntSize(format.width, format.height)), requestedSizes)
-        assertEquals(IntSize(1408, 1408), f.stream.startedFormats.single().let { IntSize(it.width, it.height) })
+        assertEquals(listOf(VideoSize(format.width, format.height)), requestedSizes)
+        assertEquals(VideoSize(1408, 1408), f.stream.startedFormats.single().let { VideoSize(it.width, it.height) })
         f.manager.close()
     }
 
@@ -1941,7 +1940,7 @@ class XmaxRealtimeManagerTest {
         val stream = StreamStub(qualityHistory, qualityNow)
         val render = object : RenderControlling by (frameGate ?: RenderStub(frames)) {
             // JVM tests exercise the real frame gate; Android view/trajectory binding has device tests.
-            override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: IntSize, interactionListener: (InteractionFrame) -> Unit) = Unit
+            override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: VideoSize, interactionListener: (InteractionFrame) -> Unit) = Unit
         }
         val session = SessionStub()
         val errors = mutableListOf<XmaxError>()
@@ -2081,7 +2080,7 @@ private class MediaStub : MediaControlling {
     }
     override suspend fun updateCameraFormat(videoFormat: RealtimeVideoFormat) {
         MediaService(RealtimeModel.X2_1).resolveMediaSize(
-            IntSize(videoFormat.width, videoFormat.height), RealtimeMediaSource.CAMERA,
+            VideoSize(videoFormat.width, videoFormat.height), RealtimeMediaSource.CAMERA,
         )
         createError?.let { throw it }
         currentTrack!!.updateVideoFormat(videoFormat)
@@ -2275,7 +2274,7 @@ private class RenderStub(
 ) : RenderControlling {
     override fun setRemoteMediaFrameListener(listener: RealtimeMediaFrameListener?) { frames.setListener(listener) }
     override fun setRemoteStream(stream: RemoteStream?) = Unit
-    override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: IntSize, interactionListener: (InteractionFrame) -> Unit) = Unit
+    override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: VideoSize, interactionListener: (InteractionFrame) -> Unit) = Unit
     override suspend fun waitUntilRemoteFrameReady() = Unit
     override suspend fun resetRemoteTrack(track: RealtimeVideoTrack?) = Unit
 }

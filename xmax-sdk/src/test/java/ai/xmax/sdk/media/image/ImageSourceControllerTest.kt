@@ -17,13 +17,13 @@ import ai.xmax.sdk.VideoFormat
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.media.image.DecodedImage
 import ai.xmax.sdk.foundation.media.image.ImageManaging
 import ai.xmax.sdk.service.media.MediaService
 import android.graphics.Bitmap
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -36,7 +36,7 @@ import org.junit.Test
 class ImageSourceControllerTest {
     @Test
     fun `image input preserves portrait landscape square and odd dimensions outside model buckets`() = runTest {
-        val cases = listOf(IntSize(1920, 1080), IntSize(1080, 1920), IntSize(1000, 500), IntSize(1024, 1024), IntSize(1025, 823))
+        val cases = listOf(VideoSize(1920, 1080), VideoSize(1080, 1920), VideoSize(1000, 500), VideoSize(1024, 1024), VideoSize(1025, 823))
         for (size in cases) {
             val decoded = DecodedImageStub(size)
             val controller = ImageSourceController(
@@ -57,7 +57,7 @@ class ImageSourceControllerTest {
 
     @Test
     fun `large images use resolved media dimensions and invalid dimensions fail`() = runTest {
-        val decoded = DecodedImageStub(IntSize(3840, 2160))
+        val decoded = DecodedImageStub(VideoSize(3840, 2160))
         val controller = ImageSourceController(
             imageManager = ImageManagerStub(decoded),
             mediaService = MediaService(),
@@ -71,7 +71,7 @@ class ImageSourceControllerTest {
         assertEquals(expected, decoded.requestedFormat)
         controller.stop()
 
-        for (size in listOf(IntSize(0, 1080), IntSize(1080, 0), IntSize(-1, 600))) {
+        for (size in listOf(VideoSize(0, 1080), VideoSize(1080, 0), VideoSize(-1, 600))) {
             val error = runCatching { controller.prepare(DecodedImageStub(size)) }.exceptionOrNull()
             assertTrue(error is XmaxError)
             assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (error as XmaxError).code)
@@ -81,13 +81,13 @@ class ImageSourceControllerTest {
     @Test
     fun `small images are rendered at the upscaled media size rather than the model canvas`() = runTest {
         for ((size, expected) in listOf(
-            IntSize(1, 1) to RealtimeVideoFormat(448, 448, 30),
-            IntSize(2, 2) to RealtimeVideoFormat(448, 448, 30),
-            IntSize(3, 3) to RealtimeVideoFormat(448, 448, 30),
-            IntSize(200, 200) to RealtimeVideoFormat(448, 448, 30),
-            IntSize(256, 480) to RealtimeVideoFormat(352, 660, 30),
-            IntSize(640, 480) to RealtimeVideoFormat(640, 480, 30),
-            IntSize(512, 960) to RealtimeVideoFormat(512, 960, 30),
+            VideoSize(1, 1) to RealtimeVideoFormat(448, 448, 30),
+            VideoSize(2, 2) to RealtimeVideoFormat(448, 448, 30),
+            VideoSize(3, 3) to RealtimeVideoFormat(448, 448, 30),
+            VideoSize(200, 200) to RealtimeVideoFormat(448, 448, 30),
+            VideoSize(256, 480) to RealtimeVideoFormat(352, 660, 30),
+            VideoSize(640, 480) to RealtimeVideoFormat(640, 480, 30),
+            VideoSize(512, 960) to RealtimeVideoFormat(512, 960, 30),
         )) {
             val decoded = DecodedImageStub(size)
             val controller = ImageSourceController(
@@ -107,7 +107,7 @@ class ImageSourceControllerTest {
     @Test
     fun `default image frame rate follows model`() = runTest {
         val cases = RealtimeModel.entries.flatMap { model ->
-            model.supportedVideoFormats.map { model to IntSize(it.width, it.height) }
+            model.supportedVideoFormats.map { model to VideoSize(it.width, it.height) }
         }
 
         for ((model, size) in cases) {
@@ -122,7 +122,7 @@ class ImageSourceControllerTest {
 
             val (format) = controller.prepare(byteArrayOf(1))
             assertEquals(model.defaultFrameRate, format.fps)
-            assertEquals(size, IntSize(format.width, format.height))
+            assertEquals(size, VideoSize(format.width, format.height))
         }
     }
 
@@ -166,7 +166,7 @@ private class ImageManagerStub(
 }
 
 private class DecodedImageStub(
-    override val size: IntSize = IntSize(1024, 1_920),
+    override val size: VideoSize = VideoSize(1024, 1_920),
 ) : DecodedImage {
     var requestedFormat: RealtimeVideoFormat? = null
 

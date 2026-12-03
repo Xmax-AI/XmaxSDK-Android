@@ -18,6 +18,7 @@ import ai.xmax.sdk.RealtimeMediaSource
 import ai.xmax.sdk.RealtimeVideoSampleMethod
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxLogger
@@ -34,7 +35,6 @@ import android.net.Uri
 import android.os.Build
 import android.view.Surface
 import android.view.TextureView
-import androidx.compose.ui.unit.IntSize
 import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,7 +92,7 @@ internal class NetworkVideoController(
         val path = validateNetworkVideoUrl(uri.toString())
         videoFormat.validate()
         val size = mediaService.resolveMediaSize(
-            IntSize(
+            VideoSize(
                 videoFormat.width,
                 videoFormat.height,
             ),

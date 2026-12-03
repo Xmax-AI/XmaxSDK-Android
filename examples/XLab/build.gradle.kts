@@ -73,6 +73,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
 
     implementation(project(":xmax-sdk"))
+    implementation(project(":xmax-compose"))
     if (fullRtc) {
         implementation(project(":xmax-trtc"))
         implementation(project(":xmax-vertc"))

@@ -10,9 +10,6 @@
 
 package ai.xmax.sdk
 
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.geometry.Size
-
 /**
  * The sizing rules for local media, generation canvases, and returned media.
  */
@@ -35,9 +32,9 @@ public interface MediaServicing {
      * @throws XmaxError If dimensions are invalid or a camera misses its configured buckets.
      */
     public fun resolveMediaSize(
-        size: IntSize,
+        size: VideoSize,
         source: RealtimeMediaSource,
-    ): IntSize
+    ): VideoSize
 
     /**
      * Selects the closest generation canvas without changing local media dimensions.
@@ -47,8 +44,8 @@ public interface MediaServicing {
      * @throws XmaxError If the media width or height is not positive.
      */
     public fun resolveGenerationSize(
-        size: IntSize,
-    ): IntSize
+        size: VideoSize,
+    ): VideoSize
 
     /**
      * Resolves returned dimensions within quality limits.
@@ -61,7 +58,7 @@ public interface MediaServicing {
      * @throws XmaxError If dimensions are invalid or the bounds cannot fit 4 by 4 pixels.
      */
     public fun resolveTargetSize(
-        sourceSize: IntSize,
-        maximumSize: Size,
-    ): IntSize
+        sourceSize: VideoSize,
+        maximumSize: VideoSizeBounds,
+    ): VideoSize
 }

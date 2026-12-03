@@ -11,11 +11,11 @@
 package ai.xmax.sdk.render.trajectory
 
 import ai.xmax.sdk.DefaultTrajectoryEffectRenderer
-import androidx.compose.ui.unit.IntSize
 import ai.xmax.sdk.TrajectoryEffectRendering
 import ai.xmax.sdk.TrajectoryID
 import ai.xmax.sdk.TrajectoryPoint
 import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.media.interaction.InteractionCoordinateMapper
 import ai.xmax.sdk.media.interaction.InteractionFrame
 import android.content.Context
@@ -54,7 +54,7 @@ internal class TrajectoryOverlayView(
     /**
      * The media input dimensions used for trajectory normalization.
      */
-    private var resolvedMediaSize: IntSize? = null
+    private var resolvedMediaSize: VideoSize? = null
 
     /**
      * The current trajectory effect renderer.
@@ -152,7 +152,7 @@ internal class TrajectoryOverlayView(
      * @param resolvedMediaSize The resolved local media dimensions, or null when unknown.
      */
     fun setResolvedMediaSize(
-        resolvedMediaSize: IntSize?,
+        resolvedMediaSize: VideoSize?,
     ) {
         if (this.resolvedMediaSize == resolvedMediaSize) return
 

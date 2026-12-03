@@ -12,10 +12,10 @@
 package ai.xmax.sdk.media.external
 
 import ai.xmax.sdk.*
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.service.media.MediaService
 import android.widget.FrameLayout
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
@@ -26,7 +26,7 @@ import org.junit.Test
 class ExternalVideoControllerTest {
     private val media = object : MediaServicing by MediaService() {
         override val model = RealtimeModel.X2_1
-        override fun resolveMediaSize(size: IntSize, source: RealtimeMediaSource) = size
+        override fun resolveMediaSize(size: VideoSize, source: RealtimeMediaSource) = size
     }
 
     @Test

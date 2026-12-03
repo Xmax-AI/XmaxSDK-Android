@@ -23,6 +23,7 @@ import ai.xmax.sdk.RealtimeMicrophone
 import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.VideoFrame
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.cleanupAfterFailure
@@ -34,7 +35,6 @@ import ai.xmax.sdk.render.video.LocalVideoFramePreview
 import ai.xmax.sdk.render.video.VideoRenderBinding
 import ai.xmax.sdk.render.video.VideoRenderRegistry
 import ai.xmax.sdk.stream.StreamID
-import androidx.compose.ui.unit.IntSize
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -444,7 +444,7 @@ internal class CameraController(
     ): RealtimeVideoFormat {
         videoFormat.validate()
         val size = mediaService.resolveMediaSize(
-            IntSize(
+            VideoSize(
                 videoFormat.width,
                 videoFormat.height,
             ),

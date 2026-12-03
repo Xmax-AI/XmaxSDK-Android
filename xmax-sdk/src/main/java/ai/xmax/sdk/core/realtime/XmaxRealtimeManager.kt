@@ -14,7 +14,6 @@ import ai.xmax.sdk.XmaxRealtimeLifecycleManager.OperationKind
 import ai.xmax.sdk.XmaxRealtimeLifecycleManager.TerminationScope
 import ai.xmax.sdk.media.MediaControlling
 import ai.xmax.sdk.service.network.ApiServicing
-import androidx.compose.ui.unit.IntSize
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -1079,7 +1078,7 @@ internal class XmaxRealtimeManager(
         }
 
         val generationSize = mediaService.resolveGenerationSize(
-            IntSize(
+            VideoSize(
                 format.width,
                 format.height,
             ),

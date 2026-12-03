@@ -11,6 +11,7 @@
 package ai.xmax.sdk.media.external
 
 import ai.xmax.sdk.*
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.render.video.RealtimeVideoTestActivity
 import ai.xmax.sdk.service.media.MediaService
 import android.content.Intent
@@ -18,7 +19,6 @@ import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.os.SystemClock
 import android.widget.ImageView
-import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,7 +34,7 @@ class ExternalVideoPreviewTest {
     fun submittedFramesProvidePreviewWithoutAConnectionAndClearOnStop() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val media = object : MediaServicing by MediaService() {
-            override fun resolveMediaSize(size: IntSize, source: RealtimeMediaSource) = size
+            override fun resolveMediaSize(size: VideoSize, source: RealtimeMediaSource) = size
         }
         val errors = mutableListOf<XmaxError>()
         val controller = ExternalVideoController(media, {}, {}, errors::add)

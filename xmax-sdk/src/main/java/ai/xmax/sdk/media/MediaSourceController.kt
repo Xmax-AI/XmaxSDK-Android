@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.media
 
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.RealtimeMediaSource
@@ -23,7 +24,6 @@ import ai.xmax.sdk.foundation.media.MediaFileMetadataManaging
 import ai.xmax.sdk.media.video.VideoPlayerControlling
 import ai.xmax.sdk.MediaServicing
 import android.net.Uri
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -218,12 +218,12 @@ internal class MediaSourceController(
         val swapsDimensions = metadata.rotation == VideoRotation.ROTATION_90 ||
             metadata.rotation == VideoRotation.ROTATION_270
         val displaySize = if (swapsDimensions) {
-            IntSize(
+            VideoSize(
                 metadata.height,
                 metadata.width,
             )
         } else {
-            IntSize(
+            VideoSize(
                 metadata.width,
                 metadata.height,
             )

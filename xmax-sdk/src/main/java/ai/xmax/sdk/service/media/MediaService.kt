@@ -13,10 +13,10 @@ package ai.xmax.sdk.service.media
 import ai.xmax.sdk.MediaServicing
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RealtimeMediaSource
+import ai.xmax.sdk.VideoSize
+import ai.xmax.sdk.VideoSizeBounds
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.geometry.Size
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.round
@@ -40,8 +40,8 @@ internal class MediaService(
      * @return The model canvas with the closest aspect ratio.
      */
     override fun resolveGenerationSize(
-        size: IntSize,
-    ): IntSize {
+        size: VideoSize,
+    ): VideoSize {
         if (size.width <= 0 || size.height <= 0) {
             throw XmaxError(
                 XmaxErrorCode.INVALID_CONFIGURATION,
@@ -53,7 +53,7 @@ internal class MediaService(
         val format = model.supportedVideoFormats.minBy { candidate ->
             abs(ln(aspect / (candidate.width.toDouble() / candidate.height)))
         }
-        return IntSize(format.width, format.height)
+        return VideoSize(format.width, format.height)
     }
 
     /**
@@ -67,9 +67,9 @@ internal class MediaService(
      * @throws XmaxError If dimensions are invalid or a camera misses its configured buckets.
      */
     override fun resolveMediaSize(
-        size: IntSize,
+        size: VideoSize,
         source: RealtimeMediaSource,
-    ): IntSize {
+    ): VideoSize {
         if (size.width <= 0 || size.height <= 0) {
             throw XmaxError(
                 XmaxErrorCode.INVALID_CONFIGURATION,
@@ -78,7 +78,7 @@ internal class MediaService(
         }
 
         if (source == RealtimeMediaSource.CAMERA) {
-            val buckets = model.supportedVideoFormats.map { IntSize(it.width, it.height) }
+            val buckets = model.supportedVideoFormats.map { VideoSize(it.width, it.height) }
             if (size in buckets) return size
 
             val supportedSizes = buckets.joinToString { "${it.width}×${it.height}" }
@@ -113,9 +113,9 @@ internal class MediaService(
      * @return Downlink dimensions within the bounds, preserving exact aspect ratio where possible.
      */
     override fun resolveTargetSize(
-        sourceSize: IntSize,
-        maximumSize: Size,
-    ): IntSize {
+        sourceSize: VideoSize,
+        maximumSize: VideoSizeBounds,
+    ): VideoSize {
         if (sourceSize.width <= 0 || sourceSize.height <= 0 || !maximumSize.width.isFinite() || !maximumSize.height.isFinite() || maximumSize.width <= 0f || maximumSize.height <= 0f) {
             throw XmaxError(
                 XmaxErrorCode.INVALID_CONFIGURATION,
@@ -145,10 +145,10 @@ internal class MediaService(
      * @throws XmaxError If the scaled bounds cannot fit four by four pixels without area limits.
      */
     private fun alignedSize(
-        size: IntSize,
+        size: VideoSize,
         scale: Double,
         pixelLimits: IntRange? = null,
-    ): IntSize {
+    ): VideoSize {
         var divisor = size.width
         var remainder = size.height
         while (remainder != 0) {
@@ -174,7 +174,7 @@ internal class MediaService(
         val exactHeight = ratioHeight.toDouble() * alignedScale
         val maximumPixels = pixelLimits?.last?.toDouble() ?: Double.POSITIVE_INFINITY
         if (alignedScale >= 4 && exactWidth * exactHeight <= maximumPixels) {
-            return IntSize(
+            return VideoSize(
                 exactWidth.toInt(),
                 exactHeight.toInt(),
             )
@@ -199,7 +199,7 @@ internal class MediaService(
             )
         }
 
-        return IntSize(
+        return VideoSize(
             width,
             height,
         )
@@ -219,11 +219,11 @@ internal class MediaService(
         height: Double,
         alignment: Int,
         pixelLimits: IntRange,
-    ): IntSize {
+    ): VideoSize {
         val unitPixels = alignment.toLong() * alignment
         val minimumUnits = (pixelLimits.first.toLong() + unitPixels - 1L) / unitPixels
         val maximumUnits = pixelLimits.last.toLong() / unitPixels
-        var bestSize = IntSize.Zero
+        var bestSize = VideoSize(0, 0)
         var bestDistance = Double.POSITIVE_INFINITY
 
         for (widthUnits in 1L..maximumUnits) {
@@ -243,7 +243,7 @@ internal class MediaService(
             val distance = widthDistance * widthDistance + heightDistance * heightDistance
             if (distance < bestDistance) {
                 bestDistance = distance
-                bestSize = IntSize(
+                bestSize = VideoSize(
                     candidateWidth.toInt(),
                     candidateHeight.toInt(),
                 )

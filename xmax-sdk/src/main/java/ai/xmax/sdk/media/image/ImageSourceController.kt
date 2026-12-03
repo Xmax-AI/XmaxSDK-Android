@@ -14,6 +14,7 @@ import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.RealtimeMediaSource
 import ai.xmax.sdk.MediaServicing
 import ai.xmax.sdk.VideoFrame
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.media.image.DecodedImage
@@ -23,7 +24,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -262,7 +262,7 @@ internal class ImageSourceController(
      * @return The resolved video dimensions, frame rate, and encoding settings.
      */
     private fun resolveVideoFormat(
-        sourceSize: IntSize,
+        sourceSize: VideoSize,
     ): RealtimeVideoFormat {
         val resolvedMediaSize = mediaService.resolveMediaSize(
             sourceSize,

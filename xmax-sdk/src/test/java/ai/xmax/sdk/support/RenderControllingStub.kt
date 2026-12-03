@@ -13,7 +13,6 @@ package ai.xmax.sdk
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.media.interaction.InteractionFrame
 import ai.xmax.sdk.render.RenderControlling
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Deferred
 
 /**
@@ -24,7 +23,7 @@ internal class RenderControllingStub(
 ) : RenderControlling {
     override fun setRemoteMediaFrameListener(listener: RealtimeMediaFrameListener?) = Unit
     override fun setRemoteStream(stream: RemoteStream?) = Unit
-    override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: IntSize, interactionListener: (InteractionFrame) -> Unit) = Unit
+    override fun registerRemoteTrack(track: RealtimeVideoTrack, resolvedMediaSize: VideoSize, interactionListener: (InteractionFrame) -> Unit) = Unit
     override suspend fun waitUntilRemoteFrameReady() { firstFrame?.await() }
     override suspend fun resetRemoteTrack(track: RealtimeVideoTrack?) = Unit
 }

@@ -15,13 +15,13 @@ import ai.xmax.sdk.VideoFormat
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
+import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import androidx.compose.ui.unit.IntSize
 import java.util.UUID
 
 /**
@@ -32,7 +32,7 @@ internal interface DecodedImage {
     /**
      * The dimensions and pixels of an image or video.
      */
-    val size: IntSize
+    val size: VideoSize
 
     /**
      * Converts a decoded image to an RGBA frame with the requested dimensions and frame rate.
@@ -57,7 +57,7 @@ internal class BitmapDecodedImage(
     /**
      * The dimensions and pixels of an image or video.
      */
-    override val size: IntSize = IntSize(
+    override val size: VideoSize = VideoSize(
         bitmap.width,
         bitmap.height,
     )

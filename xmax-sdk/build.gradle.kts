@@ -12,7 +12,6 @@
 plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
     id("com.vanniktech.maven.publish")
 }
 
@@ -47,7 +46,6 @@ android {
 
     buildFeatures {
         buildConfig = true
-        compose = true
     }
 
     compileOptions {
@@ -65,11 +63,9 @@ kotlin {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.06.01")
     val agoraVersion = providers.gradleProperty("AGORA_VERSION").get()
 
-    api(composeBom)
-    api("androidx.compose.ui:ui")
+    api("androidx.annotation:annotation:1.9.1")
 
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.core:core:1.16.0")

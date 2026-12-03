@@ -11,7 +11,6 @@
 
 package ai.xmax.sdk
 
-import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -41,13 +40,13 @@ public class RealtimeModelTest {
         val x21 = RealtimeModel.X2_1
         assertEquals(
             listOf(
-                IntSize(1920, 1080),
-                IntSize(1080, 1920),
-                IntSize(1408, 1408),
-                IntSize(1152, 1536),
-                IntSize(1536, 1152),
+                VideoSize(1920, 1080),
+                VideoSize(1080, 1920),
+                VideoSize(1408, 1408),
+                VideoSize(1152, 1536),
+                VideoSize(1536, 1152),
             ),
-            x21.supportedVideoFormats.map { IntSize(it.width, it.height) },
+            x21.supportedVideoFormats.map { VideoSize(it.width, it.height) },
         )
         assertEquals(RealtimeVideoFormat(1080, 1920, 30), x21.defaultCameraVideoFormat)
         assertEquals(2_100_000, x21.maximumInputPixels)
@@ -55,13 +54,13 @@ public class RealtimeModelTest {
         val flash = RealtimeModel.X2_1_FLASH
         assertEquals(
             listOf(
-                IntSize(704, 1280),
-                IntSize(1280, 704),
-                IntSize(960, 960),
-                IntSize(1024, 768),
-                IntSize(768, 1024),
+                VideoSize(704, 1280),
+                VideoSize(1280, 704),
+                VideoSize(960, 960),
+                VideoSize(1024, 768),
+                VideoSize(768, 1024),
             ),
-            flash.supportedVideoFormats.map { IntSize(it.width, it.height) },
+            flash.supportedVideoFormats.map { VideoSize(it.width, it.height) },
         )
         assertEquals(RealtimeVideoFormat(704, 1280, 30), flash.defaultCameraVideoFormat)
         assertEquals(921_600, flash.maximumInputPixels)

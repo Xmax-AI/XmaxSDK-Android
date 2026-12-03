@@ -21,7 +21,6 @@ import ai.xmax.sdk.stream.StreamControlling
 import ai.xmax.sdk.stream.StreamID
 import ai.xmax.sdk.service.media.MediaService
 import ai.xmax.sdk.stream.quality.QualityVideoFormat
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -109,7 +108,7 @@ internal class XmaxRealtimeConnectionManager(
     /**
      * The target dimensions most recently prepared or submitted for returned video.
      */
-    @Volatile var currentTargetSize: IntSize? = null
+    @Volatile var currentTargetSize: VideoSize? = null
         private set
 
     /**
@@ -142,7 +141,7 @@ internal class XmaxRealtimeConnectionManager(
             quality.downlinkLevel,
         )
 
-        currentTargetSize = IntSize(
+        currentTargetSize = VideoSize(
             target.width,
             target.height,
         )
@@ -169,7 +168,7 @@ internal class XmaxRealtimeConnectionManager(
         level: Int,
     ): RealtimeVideoFormat {
         val size = mediaService.resolveTargetSize(
-            IntSize(
+            VideoSize(
                 baseline.width,
                 baseline.height,
             ),
@@ -235,7 +234,7 @@ internal class XmaxRealtimeConnectionManager(
                     ensureCurrent,
                 )
 
-                currentTargetSize = IntSize(
+                currentTargetSize = VideoSize(
                     format.width,
                     format.height,
                 )
@@ -427,7 +426,7 @@ internal class XmaxRealtimeConnectionManager(
             )
             renderController.registerRemoteTrack(
                 remoteTrack,
-                IntSize(
+                VideoSize(
                     videoFormat.width,
                     videoFormat.height,
                 ),

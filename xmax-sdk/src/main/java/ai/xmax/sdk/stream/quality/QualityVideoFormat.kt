@@ -11,9 +11,9 @@
 package ai.xmax.sdk.stream.quality
 
 import ai.xmax.sdk.RealtimeVideoFormat
+import ai.xmax.sdk.VideoSize
+import ai.xmax.sdk.VideoSizeBounds
 import ai.xmax.sdk.stream.encoding.EncodingBitratePolicy
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.IntSize
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -37,12 +37,12 @@ internal object QualityVideoFormat {
     fun resolveDownlinkMaximumSize(
         baseline: RealtimeVideoFormat,
         level: Int,
-    ): Size {
+    ): VideoSizeBounds {
         val scale = sizeScale(
             baseline,
             level,
         )
-        return Size(
+        return VideoSizeBounds(
             (baseline.width * scale).toFloat(),
             (baseline.height * scale).toFloat(),
         )
@@ -70,7 +70,7 @@ internal object QualityVideoFormat {
         )
 
         val size = scaledSize(
-            IntSize(
+            VideoSize(
                 baseline.width,
                 baseline.height,
             ),
@@ -101,11 +101,11 @@ internal object QualityVideoFormat {
      * @return Aligned dimensions satisfying the minimum area without enlarging the source.
      */
     fun scaledSize(
-        size: IntSize,
+        size: VideoSize,
         scale: Double,
         alignment: Int,
         minimumPixels: Int = 0,
-    ): IntSize {
+    ): VideoSize {
         var divisor = size.width
         var remainder = size.height
         while (remainder != 0) {
@@ -126,13 +126,13 @@ internal object QualityVideoFormat {
             minimumUnits,
         )
         if (units >= alignment && resolvedUnits <= divisor) {
-            return IntSize(
+            return VideoSize(
                 size.width / divisor * resolvedUnits,
                 size.height / divisor * resolvedUnits,
             )
         }
 
-        return IntSize(
+        return VideoSize(
             maxOf(
                 alignment,
                 floor(size.width * scale / alignment).toInt() * alignment,
