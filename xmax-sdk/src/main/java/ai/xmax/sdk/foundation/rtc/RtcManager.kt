@@ -20,6 +20,7 @@ import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.room.RtcRoomConnection
+import ai.xmax.sdk.foundation.rtc.room.RtcGenerationMetadata
 import ai.xmax.sdk.foundation.rtc.room.releaseRtcRoomResources
 import ai.xmax.sdk.XmaxLogger
 import android.content.Context
@@ -458,6 +459,20 @@ internal class RtcManager(
         lifecycleMutex.withLock {
             leaveRoomLocked()
         }
+    }
+
+    /**
+     * Sets the task ID on the active room if it supports generation video metadata.
+     *
+     * @param taskId The active task ID, or null when generation stops.
+     * @param usesLocalFrames Whether video input is published by the local client.
+     */
+    override fun setGenerationTaskId(
+        taskId: String?,
+        usesLocalFrames: Boolean,
+    ) {
+        val room = synchronized(stateLock) { activeRoom?.room } as? RtcGenerationMetadata
+        room?.setGenerationTaskId(taskId, usesLocalFrames)
     }
 
     /**

@@ -509,6 +509,10 @@ internal class StreamController(
                     context.referenceVideo != null,
                 )
                 state.generationWaiter = it
+                rtcManager.setGenerationTaskId(
+                    normalizedTaskId,
+                    usesLocalFrames = context.referenceVideo == null,
+                )
             }
         }
 
@@ -866,7 +870,7 @@ internal class StreamController(
         stream: RemoteStream,
         message: String,
     ) {
-        // Agora readiness follows the target bot's publication, without SEI task matching.
+        // Agora checks the task metadata attached to decoded video frames.
     }
 
     /**
@@ -1060,6 +1064,10 @@ internal class StreamController(
                         remoteAudioUserIds = state.subscribedRemoteAudioUserIds.toSet(),
                     ).also {
                         state.generationTask = null
+                        rtcManager.setGenerationTaskId(
+                            null,
+                            usesLocalFrames = false,
+                        )
                         state.generationWaiter = null
                         state.activeRemoteStream = null
                         state.subscribedRemoteAudioUserIds.clear()

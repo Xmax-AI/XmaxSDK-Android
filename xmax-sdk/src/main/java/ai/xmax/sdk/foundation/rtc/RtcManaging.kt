@@ -40,6 +40,17 @@ internal interface RtcManaging {
     suspend fun destroy()
 
     /**
+     * Sets the task ID used by providers that attach generation metadata to video.
+     *
+     * @param taskId The active task ID, or null when generation stops.
+     * @param usesLocalFrames Whether video input is published by the local client.
+     */
+    fun setGenerationTaskId(
+        taskId: String?,
+        usesLocalFrames: Boolean,
+    ) = Unit
+
+    /**
      * Applies the uplink encoder configuration.
      *
      * @param configuration Uplink dimensions, frame rate, bitrate, and encoding preference.

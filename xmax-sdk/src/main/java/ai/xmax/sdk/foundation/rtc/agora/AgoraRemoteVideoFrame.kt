@@ -49,6 +49,12 @@ internal class AgoraRemoteVideoFrame(
     override val height: Int get() = frame.buffer.height
 
     /**
+     * The generation metadata attached to this decoded frame.
+     */
+    val generationMetadata: AgoraGenerationFrameMetadata?
+        get() = AgoraGenerationFrameMetadata.decode(frame.metadataBuffer)
+
+    /**
      * Copies remote pixels and metadata so callers can retain the frame after the callback returns.
      *
      * @return A remote frame with independently owned pixels.

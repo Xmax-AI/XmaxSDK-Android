@@ -113,6 +113,23 @@ public interface RtcRoom {
 }
 
 /**
+ * A room that sends and verifies video metadata for its current generation task.
+ */
+internal interface RtcGenerationMetadata {
+
+    /**
+     * Sets the task used to tag outgoing frames and confirm the first result frame.
+     *
+     * @param taskId The active task ID, or null when generation stops.
+     * @param usesLocalFrames Whether video input is published by the local client.
+     */
+    fun setGenerationTaskId(
+        taskId: String?,
+        usesLocalFrames: Boolean,
+    )
+}
+
+/**
  * The lifecycle events reported by an RTC room.
  */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
