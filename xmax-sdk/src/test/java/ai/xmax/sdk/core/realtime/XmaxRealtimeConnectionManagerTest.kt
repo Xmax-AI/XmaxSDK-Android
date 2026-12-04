@@ -12,6 +12,7 @@
 package ai.xmax.sdk
 
 import ai.xmax.sdk.support.agoraRoomJoinConfiguration
+import ai.xmax.sdk.foundation.rtc.RtcManaging
 import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.media.interaction.InteractionControlling
@@ -25,6 +26,8 @@ import ai.xmax.sdk.stream.room.RtcManagingCall
 import ai.xmax.sdk.stream.room.RtcManagingStub
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -59,6 +62,46 @@ class XmaxRealtimeConnectionManagerTest {
 
         assertEquals(130L, testScheduler.currentTime)
         manager.disconnect()
+    }
+
+    @Test
+    fun `timeout during RTC initialization identifies the pending step and closes the session`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val lifecycle = XmaxRealtimeLifecycleManager(RealtimeCallbacks(dispatcher), dispatcher) {}
+        val session = SessionServiceStub()
+        val rtc = object : RtcManaging by RtcManagingStub() {
+            override suspend fun initialize(
+                provider: RtcProvider,
+                appId: String,
+            ) {
+                awaitCancellation()
+            }
+        }
+        val manager = XmaxRealtimeConnectionManager(
+            session,
+            InteractionControllerStub(),
+            RenderControllerStub(),
+            StreamControllerStub(),
+            rtc,
+        )
+
+        val failure = runCatching {
+            lifecycle.runWithStartupTimeout(RealtimeTiming({ testScheduler.currentTime * 1_000_000 })) {
+                manager.connect(
+                    modelId = RealtimeModel.X2_1.id,
+                    videoFormat = RealtimeVideoFormat(704, 1280, 24),
+                    includeLocalAudio = false,
+                    isCurrent = { true },
+                    onHeartbeatFailure = { _, _ -> },
+                )
+            }
+        }.exceptionOrNull() as XmaxError
+
+        assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
+        assertEquals("Realtime generation startup timed out while initializing RTC.", failure.message)
+        assertEquals(30_000L, testScheduler.currentTime)
+        runCurrent()
+        assertEquals(listOf("session-id"), session.closedSessionIds)
     }
 
     @Test

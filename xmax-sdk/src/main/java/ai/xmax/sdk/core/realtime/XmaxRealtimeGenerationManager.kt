@@ -113,6 +113,9 @@ internal class XmaxRealtimeGenerationManager(
             )
 
         val taskId = taskIdGenerator()
+        val coroutineContext = currentCoroutineContext()
+        val timing = coroutineContext[RealtimeTiming.Attempt]
+        val startup = coroutineContext[RealtimeStartup]
         val confirmation = streamController.beginGeneration(
             taskId,
             generationVideoFormat,
@@ -125,6 +128,7 @@ internal class XmaxRealtimeGenerationManager(
         try {
             confirmation.await()
             ensureCurrent()
+            timing?.recordStage(RealtimeTiming.Stage.WAIT_FIRST_FRAME)
 
             interactionController.startInteraction(
                 taskId,
@@ -134,6 +138,8 @@ internal class XmaxRealtimeGenerationManager(
 
             renderController.waitUntilRemoteFrameReady()
             ensureCurrent()
+            timing?.stop()
+            startup?.deadlineDisarmed?.complete(Unit)
             streamController.activateRemoteAudio()
             ensureCurrent()
 
@@ -184,6 +190,8 @@ internal class XmaxRealtimeGenerationManager(
                 "A realtime context is required for the first generation",
             )
 
+        val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
+        timing?.recordStage(RealtimeTiming.Stage.UPDATE_CONDITIONS)
         streamController.updateGeneration(
             taskId,
             generationVideoFormat,

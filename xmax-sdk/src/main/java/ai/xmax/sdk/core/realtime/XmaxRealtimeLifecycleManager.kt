@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk
 
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -26,9 +27,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns operation admission, lifecycle state, and scoped termination for a realtime manager.
@@ -323,6 +326,44 @@ internal class XmaxRealtimeLifecycleManager(
     }
 
     /**
+     * Limits the caller's wait for startup while the lifecycle retains ownership of rollback.
+     *
+     * @param timing Records the stages and outcome from the beginning of the call.
+     * @param action The generation request, including admission and waiting for its predecessor.
+     * @return The result of the generation request.
+     * @throws XmaxError If startup does not reach the first frame or complete an update in time.
+     */
+    suspend fun <T> runWithStartupTimeout(
+        timing: RealtimeTiming,
+        action: suspend () -> T,
+    ): T = timing.measure { attempt ->
+        val startup = RealtimeStartup()
+        val request = scope.async(startup + attempt, start = CoroutineStart.LAZY) { action() }
+
+        try {
+            val ready = withTimeoutOrNull(RealtimeStartup.TIMEOUT_MILLIS) {
+                request.start()
+                select<Unit> {
+                    startup.deadlineDisarmed.onAwait {}
+                    request.onJoin {}
+                }
+            }
+            if (ready == null) {
+                val error = attempt.timeout()
+                startup.timeoutError = error
+                request.cancel(CancellationException(error.message))
+                throw error
+            }
+
+            request.await()
+        } catch (cancelled: CancellationException) {
+            request.cancel(cancelled)
+            withContext(NonCancellable) { request.join() }
+            throw cancelled
+        }
+    }
+
+    /**
      * Replaces previous generation or source-replacement requests, rejecting other conflicts; at most 16
      * settings operations are admitted.
      * Caller cancellation waits for the operation and rollback before releasing admission, preventing reuse
@@ -417,6 +458,8 @@ internal class XmaxRealtimeLifecycleManager(
         action: suspend (Token) -> T,
     ): T {
         val callerContext = currentCoroutineContext()
+        val startup = callerContext[RealtimeStartup]
+        val timing = callerContext[RealtimeTiming.Attempt]
         return coroutineScope {
             lateinit var request: GenerationRequest
             val (previous, terminal) = synchronized(lock) {
@@ -435,18 +478,22 @@ internal class XmaxRealtimeLifecycleManager(
                     if (kind == OperationKind.REPLACEMENT) previous?.faceRestoration else faceRestoration,
                     kind == OperationKind.GENERATION || previous?.resumeGeneration == true ||
                         state.connectionState == RealtimeConnectionState.GENERATING,
+                    startup,
                 )
                 generation = request
-                previous?.job?.cancel(CancellationException("Realtime generation was superseded"))
+                previous?.cancel("Realtime generation was superseded")
                 previous to termination?.task
             }
 
             try {
+                val waitingForCleanup = previous?.finished?.isCompleted == false || terminal?.isCompleted == false
+                if (waitingForCleanup) timing?.recordStage(RealtimeTiming.Stage.PREVIOUS_CLEANUP)
                 withContext(NonCancellable) {
                     previous?.finished?.await()
                     terminal?.join()
                 }
                 currentCoroutineContext().ensureActive()
+                if (waitingForCleanup) timing?.recordStage(null)
                 runOperation(
                     kind,
                     failureScope,
@@ -485,7 +532,11 @@ internal class XmaxRealtimeLifecycleManager(
         background: Boolean = false,
         action: suspend (Token) -> T,
     ): T {
-        currentCoroutineContext().ensureActive()
+        val callerContext = currentCoroutineContext()
+        callerContext.ensureActive()
+        val startup = callerContext[RealtimeStartup]
+        val operationContext = (startup ?: EmptyCoroutineContext) +
+            (callerContext[RealtimeTiming.Attempt] ?: EmptyCoroutineContext)
         lateinit var operation: Operation
         val task = synchronized(lock) {
             if (background && (foregroundRequests > 0 || active != null || settings.isNotEmpty() || termination != null || generation != null)) {
@@ -515,7 +566,7 @@ internal class XmaxRealtimeLifecycleManager(
                 request,
                 background,
             )
-            val task = scope.async(start = CoroutineStart.LAZY) {
+            val task = scope.async(operationContext, start = CoroutineStart.LAZY) {
                 effects.withLock {
                     currentCoroutineContext().ensureActive()
                     Token(operation).let { token -> token.ensureCurrent(); action(token) }
@@ -567,6 +618,7 @@ internal class XmaxRealtimeLifecycleManager(
                         } else target
                         requestTermination(
                             cleanupTarget,
+                            error = startup?.timeoutError,
                             origin = operation,
                         )
                     }
@@ -736,7 +788,7 @@ internal class XmaxRealtimeLifecycleManager(
         // Rollback of an old operation must not cancel its replacement.
         if (origin == null) generation?.let {
             if (it.error == null) it.error = error
-            it.job.cancel(CancellationException("Realtime generation terminated"))
+            it.cancel("Realtime generation terminated")
         }
 
         val existing = termination
@@ -923,12 +975,14 @@ internal class XmaxRealtimeLifecycleManager(
      * @property context Generation prompts and reference media; null reuses cached conditions after the initial request.
      * @property faceRestoration Whether face restoration is enabled through `face_replace`.
      * @property resumeGeneration Whether to resume generation after replacing input.
+     * @property startup The shared startup budget for a public generation request, if any.
      */
     internal class GenerationRequest(
         val job: Job,
         var context: RealtimeContext?,
         var faceRestoration: Boolean?,
         val resumeGeneration: Boolean,
+        private val startup: RealtimeStartup?,
     ) {
 
         /**
@@ -941,6 +995,18 @@ internal class XmaxRealtimeLifecycleManager(
          */
         @Volatile
         var error: XmaxError? = null
+
+        /**
+         * Cancels the request and disarms its startup deadline while it rolls back.
+         *
+         * @param message The reason for cancellation.
+         */
+        fun cancel(
+            message: String,
+        ) {
+            job.cancel(CancellationException(message))
+            startup?.deadlineDisarmed?.complete(Unit)
+        }
     }
 
     /**

@@ -339,12 +339,8 @@ internal class XmaxRealtimeConnectionManager(
         val target = prepareQuality(format, configuration)
         try {
             beforePublish()
-            val context = currentCoroutineContext()
-            context.ensureActive()
-            val timing = context[RealtimeTiming.Attempt]
-            timing?.mark(RealtimeTiming.Stage.PUBLICATION_START)
+            currentCoroutineContext().ensureActive()
             streamController.publishLocalStream(includeAudio)
-            timing?.mark(RealtimeTiming.Stage.PUBLICATION_END)
         } catch (error: Throwable) {
             cleanupAfterFailure(
                 error,
@@ -438,25 +434,25 @@ internal class XmaxRealtimeConnectionManager(
         )
 
         val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
-        timing?.mark(RealtimeTiming.Stage.CONNECTION_START)
         var session: RealtimeSession? = null
         val startedAt = nowNanos()
 
         try {
-            timing?.mark(RealtimeTiming.Stage.SESSION_START)
+            timing?.recordStage(RealtimeTiming.Stage.CREATE_SESSION)
             session = sessionService.createSession(modelId)
-            timing?.mark(RealtimeTiming.Stage.SESSION_END)
             ensureCurrent(isCurrent)
             val connection = session.connection ?: throw XmaxError(
                 XmaxErrorCode.SESSION_ERROR,
                 "Session does not contain complete RTC join information",
             )
 
+            timing?.recordStage(RealtimeTiming.Stage.INITIALIZE_RTC)
             rtcManager.initialize(
                 connection.room.provider,
                 connection.room.appId,
             )
             rtcActive = true
+            timing?.recordStage(RealtimeTiming.Stage.PREPARE_LOCAL_STREAM)
             if (publishLocalMedia) prepareExternalSources(includeLocalAudio)
 
             beforeJoin(connection)
@@ -475,6 +471,7 @@ internal class XmaxRealtimeConnectionManager(
                 ensureCurrent(isCurrent)
             }
             ensureCurrent(isCurrent)
+            timing?.recordStage(RealtimeTiming.Stage.PREPARE_LOCAL_STREAM)
 
             val remoteTrack = RealtimeVideoTrack(
                 id = connection.botName ?: "video-remote",
@@ -505,7 +502,6 @@ internal class XmaxRealtimeConnectionManager(
                 inputHasAudio = includeLocalAudio
             }
             ensureCurrent(isCurrent)
-            timing?.mark(RealtimeTiming.Stage.CONNECTION_END)
             return@withLock RealtimeMediaStream(
                 StreamID.REMOTE.value,
                 remoteTrack,

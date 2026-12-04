@@ -11,6 +11,7 @@
 
 package ai.xmax.sdk.service.network
 
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.XmaxConfiguration
@@ -22,6 +23,7 @@ import ai.xmax.sdk.foundation.runtime.RuntimeInfo
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,6 +190,23 @@ public class ApiServiceTest {
         assertEquals(2_500, request.connectTimeoutMs)
         assertEquals(2_500, request.readTimeoutMs)
         assertNull(request.body)
+    }
+
+    @Test
+    public fun `HTTP transport safeguard permits the full startup deadline`() = runTest {
+        val transport = RecordingTransport { response(200, successEnvelope()) }
+        val service = ApiService(
+            apiKey = "test-key",
+            baseUrl = "https://api.example.test/v1/",
+            timeoutMs = 2_500,
+            transport = transport,
+        )
+
+        withContext(RealtimeStartup()) { service.get("session") { it } }
+
+        val request = transport.requests.single()
+        assertEquals(30_000, request.connectTimeoutMs)
+        assertEquals(30_000, request.readTimeoutMs)
     }
 
     @Test

@@ -980,16 +980,15 @@ internal class XmaxRealtimeManager(
         context: RealtimeContext?,
         faceRestoration: Boolean,
     ) {
-        execute(
-            OperationKind.GENERATION,
+        executeGeneration(
             context,
             faceRestoration,
         ) { token ->
-            measureStartup { performStartGeneration(
+            performStartGeneration(
                 token,
                 context,
                 faceRestoration,
-            ) }
+            )
         }
     }
 
@@ -1011,57 +1010,65 @@ internal class XmaxRealtimeManager(
         context: RealtimeContext?,
         faceRestoration: Boolean,
     ): RealtimeMediaStream =
-        execute(
-            OperationKind.GENERATION,
+        executeGeneration(
             context,
             faceRestoration,
         ) { token ->
-            measureStartup {
-                if (!mediaController.owns(localStream)) throw invalid("The local stream must be created and started by this realtime manager")
+            if (!mediaController.owns(localStream)) throw invalid("The local stream must be created and started by this realtime manager")
 
-                val remote = if (connectionManager.currentSessionId.isNotEmpty()) {
-                    connectionManager.currentRemoteStream ?: throw XmaxError(
-                        XmaxErrorCode.RTC_ERROR,
-                        "Realtime connection has no remote stream",
-                    )
-                } else {
-                    try {
-                        // File video continues supplying frames, but local audio stops as soon as generation is requested.
-                        mediaController.setLocalAudioPreviewMuted(true)
-                        performConnect(
-                            token,
-                            localStream,
-                        )
-                    } catch (
-                        error: Throwable,
-                    ) {
-                        cleanupAfterFailure(
-                            error,
-                            { mediaController.setLocalAudioPreviewMuted(false) },
-                        )
-                        throw error
-                    }
-                }
-                performStartGeneration(
-                    token,
-                    context,
-                    faceRestoration,
-                    publishIfNeeded = true,
+            val remote = if (connectionManager.currentSessionId.isNotEmpty()) {
+                connectionManager.currentRemoteStream ?: throw XmaxError(
+                    XmaxErrorCode.RTC_ERROR,
+                    "Realtime connection has no remote stream",
                 )
-                remote
+            } else {
+                try {
+                    // File video continues supplying frames, but local audio stops as soon as generation is requested.
+                    mediaController.setLocalAudioPreviewMuted(true)
+                    performConnect(
+                        token,
+                        localStream,
+                    )
+                } catch (
+                    error: Throwable,
+                ) {
+                    cleanupAfterFailure(
+                        error,
+                        { mediaController.setLocalAudioPreviewMuted(false) },
+                    )
+                    throw error
+                }
             }
+            performStartGeneration(
+                token,
+                context,
+                faceRestoration,
+                publishIfNeeded = true,
+            )
+            remote
         }
 
     /**
-     * Records startup time from the API call to the first generated frame.
+     * Applies the shared startup deadline to either public generation entry point.
      *
-     * @param action The operation to perform.
-     * @return The operation's successful result.
+     * @param context The requested generation conditions.
+     * @param faceRestoration Whether to restore the original face.
+     * @param action The startup operation receiving its lifecycle token.
+     * @return The result of the generation request.
      */
-    private suspend fun <T> measureStartup(
-        action: suspend () -> T,
+    private suspend fun <T> executeGeneration(
+        context: RealtimeContext?,
+        faceRestoration: Boolean,
+        action: suspend (XmaxRealtimeLifecycleManager.Token) -> T,
     ): T =
-        if (currentState.connectionState == RealtimeConnectionState.GENERATING) action() else timing.measure(action)
+        lifecycleManager.runWithStartupTimeout(timing) {
+            execute(
+                OperationKind.GENERATION,
+                context,
+                faceRestoration,
+                action,
+            )
+        }
 
     /**
      * Starts generation or updates the active task's conditions.
@@ -1127,6 +1134,8 @@ internal class XmaxRealtimeManager(
             return
         }
 
+        val attempt = currentCoroutineContext()[RealtimeTiming.Attempt]
+        attempt?.recordStage(RealtimeTiming.Stage.PREPARE_LOCAL_STREAM)
         generationManager.validateContext(resolvedContext)
         val republish = publishIfNeeded && publishLocalMedia &&
             (!hasPublication || !connectionManager.acceptsInput(format, includeAudio))
@@ -1147,6 +1156,7 @@ internal class XmaxRealtimeManager(
         var taskId = ""
 
         try {
+            attempt?.recordStage(RealtimeTiming.Stage.PREPARE_LOCAL_STREAM)
             mediaController.setLocalAudioPreviewMuted(true)
             taskId = generationManager.start(
                 videoFormat = format,
@@ -1189,8 +1199,6 @@ internal class XmaxRealtimeManager(
                     )
                 },
             )
-
-            currentCoroutineContext()[RealtimeTiming.Attempt]?.finish(taskId)
         } catch (
             error: Throwable,
         ) {

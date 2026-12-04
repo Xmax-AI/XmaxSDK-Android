@@ -27,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -35,6 +36,41 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class XmaxRealtimeLifecycleManagerTest {
+    @Test
+    fun `confirming the first frame ends the deadline before final state is committed`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val lifecycle = XmaxRealtimeLifecycleManager(RealtimeCallbacks(dispatcher), dispatcher) {}
+        val firstFrame = CompletableDeferred<Unit>()
+        val finishStartup = CompletableDeferred<Unit>()
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
+        val start = async {
+            lifecycle.runWithStartupTimeout(timing) {
+                lifecycle.run(OperationKind.GENERATION) {
+                    val attempt = checkNotNull(currentCoroutineContext()[RealtimeTiming.Attempt])
+                    attempt.recordStage(RealtimeTiming.Stage.WAIT_FIRST_FRAME)
+                    firstFrame.await()
+                    attempt.stop()
+                    checkNotNull(currentCoroutineContext()[RealtimeStartup]).deadlineDisarmed.complete(Unit)
+                    finishStartup.await()
+                    it.complete(RealtimeState(RealtimeConnectionState.GENERATING, taskId = "task"))
+                }
+            }
+        }
+
+        advanceTimeBy(29_999)
+        firstFrame.complete(Unit)
+        runCurrent()
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertFalse(start.isCompleted)
+
+        finishStartup.complete(Unit)
+        start.await()
+        assertEquals(RealtimeConnectionState.GENERATING, lifecycle.currentState.connectionState)
+        assertTrue(logs.single().contains("总耗时：29999.0 ms"))
+    }
+
     @Test
     fun `state effects run only after operation completion is committed`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)

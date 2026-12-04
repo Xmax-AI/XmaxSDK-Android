@@ -11,6 +11,7 @@
 package ai.xmax.sdk.service.network
 
 import ai.xmax.sdk.ErrorMessageFormatter
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.runtime.RuntimeInfo
@@ -59,6 +60,12 @@ internal class ApiService(
         validateConfiguration()
         val runtime = RuntimeInfo.current
         val requestBody = body?.toString()
+        // Keep the socket safeguard from expiring before the generation deadline.
+        val transportTimeoutMs = if (currentCoroutineContext()[RealtimeStartup] != null) {
+            maxOf(timeoutMs, RealtimeStartup.TIMEOUT_MILLIS.toInt())
+        } else {
+            timeoutMs
+        }
         val request = ApiHttpRequest(
             method = method,
             url = resolveUrl(path),
@@ -72,8 +79,8 @@ internal class ApiService(
                 "X-Device-Model" to runtime.deviceModel,
             ),
             body = requestBody?.toByteArray(Charsets.UTF_8),
-            connectTimeoutMs = timeoutMs,
-            readTimeoutMs = timeoutMs,
+            connectTimeoutMs = transportTimeoutMs,
+            readTimeoutMs = transportTimeoutMs,
         )
         val startedAt = System.nanoTime()
 

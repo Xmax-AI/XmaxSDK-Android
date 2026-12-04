@@ -13,6 +13,8 @@ package ai.xmax.sdk.stream
 
 import ai.xmax.sdk.support.agoraRoomJoinConfiguration
 import ai.xmax.sdk.RealtimeContext
+import ai.xmax.sdk.RealtimeStartup
+import ai.xmax.sdk.RealtimeTiming
 import ai.xmax.sdk.RealtimeNetworkQualityListener
 import ai.xmax.sdk.RealtimeNetworkQuality
 import ai.xmax.sdk.RealtimePerformanceAlarmListener
@@ -41,6 +43,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -143,6 +146,8 @@ class StreamControllerTest {
     @Test
     fun `joins RTC before camera warmup finishes and publishes afterward`() = runTest {
         val rtc = RtcManagingStub()
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
         val controller = StreamController(
             rtcManager = rtc,
             roomController = RoomController(
@@ -157,24 +162,35 @@ class StreamControllerTest {
         val warmingUp = CompletableDeferred<Unit>()
         val ready = CompletableDeferred<Unit>()
         val connection = async {
-            controller.connect(
-                RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"),
-                includeLocalAudio = true,
-                beforePublish = {
-                    warmingUp.complete(Unit)
-                    ready.await()
-                },
-            ) {}
+            timing.measure {
+                controller.connect(
+                    RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"),
+                    includeLocalAudio = true,
+                    beforePublish = {
+                        warmingUp.complete(Unit)
+                        ready.await()
+                    },
+                ) {}
+            }
         }
 
         warmingUp.await()
         assertTrue(rtc.calls.any { it is RtcManagingCall.JoinRoom })
         assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalVideo))
         assertFalse(rtc.calls.contains(RtcManagingCall.PublishLocalAudio))
+        advanceTimeBy(25)
         ready.complete(Unit)
         connection.await()
         assertTrue(rtc.calls.contains(RtcManagingCall.PublishLocalVideo))
         assertTrue(rtc.calls.contains(RtcManagingCall.PublishLocalAudio))
+        assertEquals(
+            """实时生成启动耗时
+├─ 总耗时：25.0 ms
+├─ RTC 入房：0.0 ms
+├─ 准备本地流：25.0 ms
+└─ 发布本地流：0.0 ms""",
+            logs.single(),
+        )
         controller.disconnect()
     }
     @Test
@@ -308,6 +324,62 @@ class StreamControllerTest {
         rtc.emitRemoteVideoPublished("bot", false, roomId = "room")
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
         assertEquals(listOf(RemoteStream("room", "bot"), null, RemoteStream("room", "bot")), events)
+        controller.disconnect()
+    }
+
+    @Test
+    fun `shared startup deadline governs signaling and remote stream confirmation`() = runTest {
+        val rtc = RtcManagingStub()
+        val sent = CompletableDeferred<Unit>()
+        val transport = object : ai.xmax.sdk.foundation.rtc.RtcManaging by rtc {
+            override fun sendRoomMessage(
+                message: String,
+                replacingPendingMessage: String?,
+                reportFailure: Boolean,
+            ) = sent
+        }
+        val controller = StreamController(
+            rtcManager = transport,
+            roomController = RoomController(
+                transport,
+                RoomHeartbeat(transport, sleeper = { awaitCancellation() }, scope = backgroundScope),
+                commandScope = backgroundScope,
+            ),
+            encodingController = EncodingStub,
+            qualityController = QualityStub,
+            generationScope = backgroundScope,
+            generationTiming = StreamGenerationTiming(timeoutMillis = 1_000),
+            renderDispatcher = StandardTestDispatcher(testScheduler),
+        )
+        controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
+        val starting = async(RealtimeStartup()) {
+            timing.measure {
+                controller.beginGeneration(
+                    "task",
+                    RealtimeVideoFormat(704, 1280, 24),
+                    RealtimeContext("prompt"),
+                ).await()
+            }
+        }
+
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertFalse(starting.isCompleted)
+        sent.complete(Unit)
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertFalse(starting.isCompleted)
+        rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
+        starting.await()
+        assertEquals(
+            """实时生成启动耗时
+├─ 总耗时：2002.0 ms
+├─ 提交开始信令：1001.0 ms
+└─ 等待远端流：1001.0 ms""",
+            logs.single(),
+        )
         controller.disconnect()
     }
 
@@ -450,11 +522,8 @@ class StreamControllerTest {
             renderDispatcher = StandardTestDispatcher(testScheduler),
         )
         val logs = mutableListOf<String>()
-        ai.xmax.sdk.RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add).measure {
-            val attempt = kotlinx.coroutines.currentCoroutineContext()[ai.xmax.sdk.RealtimeTiming.Attempt]!!
-            attempt.mark(ai.xmax.sdk.RealtimeTiming.Stage.CONNECTION_START)
+        RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add).measure { attempt ->
             controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
-            attempt.mark(ai.xmax.sdk.RealtimeTiming.Stage.CONNECTION_END)
             val confirmation = controller.beginGeneration("task", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"))
             kotlinx.coroutines.delay(10)
             rtc.emitSeiMessage(RemoteStream("room", "bot"), "old-task")
@@ -463,13 +532,15 @@ class StreamControllerTest {
             kotlinx.coroutines.delay(20)
             rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
             confirmation.await()
+            attempt.recordStage(RealtimeTiming.Stage.WAIT_FIRST_FRAME)
             kotlinx.coroutines.delay(5)
-            attempt.finish("task")
+            attempt.stop()
         }
         assertTrue(logs.single().contains("总耗时：35.0 ms"))
-        assertTrue(logs.single().contains("RTC 进房：0.0 ms"))
+        assertTrue(logs.single().contains("RTC 入房：0.0 ms"))
         assertTrue(logs.single().contains("发布本地流：0.0 ms"))
-        assertTrue(logs.single().contains("首帧到达：35.0 ms"))
+        assertTrue(logs.single().contains("等待远端流：30.0 ms"))
+        assertTrue(logs.single().contains("等待首帧：5.0 ms"))
         controller.disconnect()
     }
 

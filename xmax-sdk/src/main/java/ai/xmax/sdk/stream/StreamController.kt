@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.RealtimeTiming
 import ai.xmax.sdk.RealtimeContext
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.RealtimeNetworkQualityListener
 import ai.xmax.sdk.RealtimeNetworkQuality
 import ai.xmax.sdk.RealtimePerformanceAlarmListener
@@ -312,12 +313,14 @@ internal class StreamController(
         beforePublish: suspend () -> Unit,
         ensureActive: () -> Unit,
     ) {
+        val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
         try {
             // Prepare room identity before joining because remote publication can arrive as soon as entry completes.
             configureRoom(
                 connection.room.roomId,
                 connection.botName,
             )
+            timing?.recordStage(RealtimeTiming.Stage.JOIN_ROOM)
             roomController.join(
                 connection,
                 ensureActive,
@@ -325,12 +328,10 @@ internal class StreamController(
             ensureActive()
 
             if (publishLocalMedia) {
+                timing?.recordStage(RealtimeTiming.Stage.PREPARE_LOCAL_STREAM)
                 beforePublish()
                 ensureActive()
-                val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
-                timing?.mark(RealtimeTiming.Stage.PUBLICATION_START)
                 publishLocalStream(includeLocalAudio)
-                timing?.mark(RealtimeTiming.Stage.PUBLICATION_END)
             }
         } catch (
             error: Throwable,
@@ -484,7 +485,9 @@ internal class StreamController(
             )
         }
 
-        val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
+        val coroutineContext = currentCoroutineContext()
+        val startup = coroutineContext[RealtimeStartup]
+        val timing = coroutineContext[RealtimeTiming.Attempt]
         val waiter = synchronized(stateLock) {
             if (state.roomId.isEmpty()) {
                 throw XmaxError(
@@ -500,10 +503,7 @@ internal class StreamController(
                 )
             }
 
-            GenerationWaiter(
-                normalizedTaskId,
-                timing,
-            ).also {
+            GenerationWaiter(normalizedTaskId).also {
                 state.generationTask = GenerationTask(
                     normalizedTaskId,
                     context.referenceVideo != null,
@@ -516,33 +516,38 @@ internal class StreamController(
             }
         }
 
-        waiter.timeoutJob = generationScope.launch {
-            delay(generationTiming.timeoutMillis)
-            rejectGenerationStart(
-                normalizedTaskId,
-                XmaxError(
-                    XmaxErrorCode.TIMEOUT,
-                    "Realtime generation start timed out",
-                ),
-            )
-        }
-
-        try {
-            timing?.beginSignal(normalizedTaskId)
-            withTimeout(generationTiming.timeoutMillis) {
-                awaitCommand(
-                    roomController.startGeneration(
-                        normalizedTaskId,
-                        videoFormat,
-                        context,
-                        faceRestoration,
-                        targetVideoFormat,
-                        paddingContain,
+        if (startup == null) {
+            waiter.timeoutJob = generationScope.launch {
+                delay(generationTiming.timeoutMillis)
+                rejectGenerationStart(
+                    normalizedTaskId,
+                    XmaxError(
+                        XmaxErrorCode.TIMEOUT,
+                        "Realtime generation start timed out",
                     ),
                 )
             }
+        }
+
+        try {
+            timing?.recordStage(RealtimeTiming.Stage.SUBMIT_START)
+            val command = roomController.startGeneration(
+                normalizedTaskId,
+                videoFormat,
+                context,
+                faceRestoration,
+                targetVideoFormat,
+                paddingContain,
+                startup,
+            )
+            if (startup == null) {
+                withTimeout(generationTiming.timeoutMillis) { awaitCommand(command) }
+            } else {
+                awaitCommand(command)
+            }
 
             synchronized(stateLock) { waiter.signalSent = true }
+            timing?.recordStage(RealtimeTiming.Stage.WAIT_REMOTE_STREAM)
 
             // The Agora bot may publish before start; reuse its subscription but await a fresh first frame for this task.
             withContext(renderDispatcher) {
@@ -688,6 +693,7 @@ internal class StreamController(
                 context,
                 faceRestoration,
                 paddingContain,
+                currentCoroutineContext()[RealtimeStartup],
             ),
         )
     }
@@ -897,7 +903,6 @@ internal class StreamController(
             }
 
             try {
-                waiter?.timing?.confirmRemoteStream(task.id)
                 remoteStreamListener(stream)
                 qualityController.setDownlinkVideoStatisticsUser(stream.userId)
                 val restoreAudio = synchronized(stateLock) {
@@ -973,6 +978,7 @@ internal class StreamController(
         var publishedVideo = false
 
         try {
+            currentCoroutineContext()[RealtimeTiming.Attempt]?.recordStage(RealtimeTiming.Stage.PUBLISH_LOCAL_STREAM)
             if (!currentState.localVideoPublished) {
                 rtcManager.publishLocalVideo()
                 synchronized(stateLock) { state.localVideoPublished = true }
@@ -1330,11 +1336,9 @@ internal class StreamController(
      * A generation task and its startup waiter.
      *
      * @property taskId The task identifier associating generation requests with result streams.
-     * @property timing The recorder for generation startup timing.
      */
     private class GenerationWaiter(
         val taskId: String,
-        val timing: RealtimeTiming.Attempt?,
     ) {
 
         /**

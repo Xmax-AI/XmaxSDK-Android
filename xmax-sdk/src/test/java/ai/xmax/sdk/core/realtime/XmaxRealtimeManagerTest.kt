@@ -1975,24 +1975,36 @@ class XmaxRealtimeManagerTest {
         f.manager.close()
     }
 
-    @Test fun `frame timeout reports failure and permits a fresh connection`() = runTest {
+    @Test fun `conditions-only startup shares 30 seconds between subscription and first frame`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
         val rtc = RtcManagingStub()
-        val render = RenderController(rtc, remoteFrameReadyTimeoutMillis = 1_000, renderDispatcher = StandardTestDispatcher(testScheduler))
-        val f = Fixture(StandardTestDispatcher(testScheduler), render)
+        val render = RenderController(rtc, remoteFrameReadyTimeoutMillis = 1_000, renderDispatcher = dispatcher)
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
+        val f = Fixture(dispatcher, render, timing = timing)
         f.listen()
         val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
         val remote = RemoteStream("room-1", "bot")
         val start = async { runCatching { f.manager.startGeneration(RealtimeContext("first")) } }
         runCurrent()
+        advanceTimeBy(12_000)
         render.setRemoteStream(remote)
+        val lateFrame = checkNotNull(rtc.captureRemoteVideoFrameListener(remote))
         f.stream.confirmation.complete(Unit)
         runCurrent()
-        advanceTimeBy(1_000)
+        advanceTimeBy(17_999)
+        runCurrent()
+        assertFalse(start.isCompleted)
+        advanceTimeBy(1)
         runCurrent()
         val failure = start.await().exceptionOrNull() as XmaxError
         assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
-        assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
+        assertEquals("Realtime generation startup timed out while waiting for the first frame.", failure.message)
+        assertTrue(logs.single().contains("停留阶段：等待首帧"))
+        assertTrue(logs.single().contains("等待首帧：18000.0 ms"))
+        assertTrue(logs.single().contains("等待远端流：12000.0 ms"))
+        assertTrue(logs.single().endsWith(failure.message.orEmpty()))
         assertEquals(listOf(failure), f.errors)
         assertNull(rtc.captureRemoteVideoFrameListener(remote))
         assertEquals(0, f.stream.audioActivationCount)
@@ -2007,6 +2019,8 @@ class XmaxRealtimeManagerTest {
         render.setRemoteStream(nextRemote)
         f.stream.confirmation.complete(Unit)
         runCurrent()
+        lateFrame(704, 1280)
+        runCurrent()
         assertFalse(restart.isCompleted)
         rtc.emitRemoteVideoFrame(nextRemote, 704, 1280)
         restart.await()
@@ -2014,6 +2028,132 @@ class XmaxRealtimeManagerTest {
         assertEquals(1, f.errors.size)
         assertEquals(2, f.session.count)
         f.manager.close()
+    }
+
+    @Test fun `local stream startup times out while opening a session and the next request waits for rollback`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
+        val f = Fixture(dispatcher, timing = timing)
+        f.listen()
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
+        val release = CompletableDeferred<Unit>()
+        f.session.createBarrier = release
+
+        try {
+            val start = async { runCatching { f.manager.startGeneration(local, RealtimeContext("first")) } }
+            runCurrent()
+            advanceTimeBy(29_999)
+            runCurrent()
+            assertFalse(start.isCompleted)
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue(start.isCompleted)
+            val failure = start.await().exceptionOrNull() as XmaxError
+            assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
+            assertEquals("Realtime generation startup timed out while creating the session.", failure.message)
+            assertTrue(logs.single().contains("已耗时：30000.0 ms"))
+            assertTrue(logs.single().contains("停留阶段：创建会话"))
+            assertEquals(RealtimeConnectionState.CONNECTING, f.manager.currentState.connectionState)
+            assertTrue(f.session.closed.isEmpty())
+
+            f.stream.confirmation.complete(Unit)
+            val retry = async { f.manager.startGeneration(local, RealtimeContext("retry")) }
+            runCurrent()
+            assertFalse(retry.isCompleted)
+            assertEquals(0, f.session.count)
+
+            release.complete(Unit)
+            retry.await()
+            assertEquals(listOf("session-1"), f.session.closed)
+            assertEquals(listOf("retry"), f.stream.startedPrompts)
+            assertEquals(listOf(failure), f.errors)
+            assertEquals("session-2", f.manager.currentState.sessionId)
+            assertEquals(RealtimeConnectionState.GENERATING, f.manager.currentState.connectionState)
+        } finally {
+            release.complete(Unit)
+            f.manager.close()
+        }
+    }
+
+    @Test fun `a request waiting for previous startup cleanup has its own 30-second deadline`() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
+        val release = CompletableDeferred<Unit>()
+        f.session.createBarrier = release
+
+        try {
+            val first = async { f.manager.startGeneration(local, RealtimeContext("first")) }
+            runCurrent()
+            val queued = async { runCatching { f.manager.startGeneration(local, RealtimeContext("queued")) } }
+            runCurrent()
+            advanceTimeBy(29_999)
+            runCurrent()
+            assertFalse(queued.isCompleted)
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue(queued.isCompleted)
+            val failure = queued.await().exceptionOrNull() as XmaxError
+            assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
+            assertEquals(
+                "Realtime generation startup timed out while waiting for the previous request to finish cleanup.",
+                failure.message,
+            )
+            assertFalse(first.isCompleted)
+
+            f.stream.confirmation.complete(Unit)
+            val retry = async { f.manager.startGeneration(local, RealtimeContext("retry")) }
+            runCurrent()
+            assertFalse(retry.isCompleted)
+            release.complete(Unit)
+            first.join()
+            retry.await()
+            assertTrue(first.isCancelled)
+            assertEquals(listOf("session-1"), f.session.closed)
+            assertEquals(listOf("retry"), f.stream.startedPrompts)
+        } finally {
+            release.complete(Unit)
+            f.manager.close()
+        }
+    }
+
+    @Test fun `timed out condition update describes the pending update and retains the active task`() = runTest {
+        val logs = mutableListOf<String>()
+        val timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add)
+        val f = Fixture(StandardTestDispatcher(testScheduler), timing = timing)
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
+        f.stream.confirmation.complete(Unit)
+        f.manager.startGeneration(local, RealtimeContext("first"))
+        val active = f.manager.currentState
+        val release = CompletableDeferred<Unit>()
+        f.stream.updateBarrier = release
+
+        try {
+            val update = async { runCatching { f.manager.startGeneration(RealtimeContext("update")) } }
+            advanceTimeBy(30_000)
+            runCurrent()
+            assertTrue(update.isCompleted)
+            val failure = update.await().exceptionOrNull() as XmaxError
+            assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
+            assertEquals("Realtime generation timed out while updating the generation conditions.", failure.message)
+            assertEquals(active, f.manager.currentState)
+            assertEquals(
+                """实时生成条件更新未完成耗时
+├─ 已耗时：30000.0 ms
+├─ 停留阶段：更新生成条件
+├─ 更新生成条件：30000.0 ms
+└─ 失败原因：${failure.message}""",
+                logs.last(),
+            )
+
+            release.complete(Unit)
+            f.manager.startGeneration(RealtimeContext("retry"))
+            assertEquals(active.taskId, f.manager.currentState.taskId)
+            assertEquals(listOf("update", "retry"), f.stream.updatedPrompts)
+        } finally {
+            release.complete(Unit)
+            f.manager.close()
+        }
     }
 
     @Test fun `registering and clearing frame listener never start media or create a connection`() = runTest {
@@ -2028,7 +2168,7 @@ class XmaxRealtimeManagerTest {
         assertEquals(0, f.session.count)
     }
 
-    @Test fun `timing measures reconnects but skips updates and cancellation`() = runTest {
+    @Test fun `timing measures updates and reconnects and skips cancellation`() = runTest {
         val logs = mutableListOf<String>()
         val f = Fixture(StandardTestDispatcher(testScheduler), timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add))
         val local = f.manager.createLocalCameraStream(format, frontCamera)
@@ -2037,10 +2177,16 @@ class XmaxRealtimeManagerTest {
         assertEquals(1, logs.size)
         assertTrue(logs.single().contains("创建会话"))
         f.manager.startGeneration(RealtimeContext("updated"))
-        assertEquals(1, logs.size)
+        assertEquals(2, logs.size)
+        assertEquals(
+            """实时生成条件更新耗时
+├─ 总耗时：0.0 ms
+└─ 更新生成条件：0.0 ms""",
+            logs.last(),
+        )
         f.manager.disconnect()
         f.manager.startGeneration(local, RealtimeContext("second"))
-        assertEquals(2, logs.size)
+        assertEquals(3, logs.size)
         assertTrue(logs.last().contains("创建会话"))
         f.manager.disconnect()
         f.stream.confirmation = CompletableDeferred()
@@ -2049,7 +2195,7 @@ class XmaxRealtimeManagerTest {
         f.manager.disconnect()
         cancelled.join()
         assertTrue(cancelled.isCancelled)
-        assertEquals(2, logs.size)
+        assertEquals(3, logs.size)
         f.manager.close()
     }
 
@@ -2418,8 +2564,8 @@ private class StreamStub(
         startedContexts += context
         startedFaceRestorations += faceRestoration
         val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
-        timing?.beginSignal(taskId)
-        confirmation.invokeOnCompletion { error -> if (error == null) timing?.confirmRemoteStream(taskId) }
+        timing?.recordStage(RealtimeTiming.Stage.SUBMIT_START)
+        timing?.recordStage(RealtimeTiming.Stage.WAIT_REMOTE_STREAM)
         return confirmation
     }
     override fun activateNetworkVideoCompletion(onFinish: (() -> Unit)?) { networkFinishHandler = onFinish }

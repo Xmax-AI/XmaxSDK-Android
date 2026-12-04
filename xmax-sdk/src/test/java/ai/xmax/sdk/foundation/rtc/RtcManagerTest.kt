@@ -28,6 +28,7 @@ import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.support.initializeAgoraForTest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -383,6 +384,25 @@ public class RtcManagerTest {
         assertEquals("RTC join room timed out", error.message)
         assertEquals(0, room.leaveCount)
         assertEquals(1, room.destroyCount)
+    }
+
+    @Test
+    public fun `join uses the shared deadline during generation startup`() = runTest {
+        val room = FakeRtcRoom()
+        val manager = RtcManager(
+            engineManager = FakeRtcEngineManager(FakeRtcPlatform(room)),
+            joinTimeoutMillis = 1_000L,
+        )
+        manager.initializeAgoraForTest()
+        val joining = async(RealtimeStartup()) { manager.joinRoom(validConfiguration()) }
+
+        advanceTimeBy(1_001L)
+        runCurrent()
+        assertFalse(joining.isCompleted)
+        assertEquals(0, room.destroyCount)
+        room.emit(roomId = "room-1", joined = true)
+        joining.await()
+        manager.leaveRoom()
     }
 
     @Test

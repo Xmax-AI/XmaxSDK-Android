@@ -10,9 +10,11 @@
 
 package ai.xmax.sdk.stream.room
 
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.XmaxError
 import java.util.UUID
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +76,7 @@ internal class RoomCommandController(
      * @property xid The identifier shared by the original and every redundant attempt.
      * @property message The serialized payload retained across attempts.
      * @property ensureCurrent Rejects obsolete configuration until the first complete send succeeds.
+     * @property startup The shared startup budget used by HTTP relay, if any.
      */
     private class Command(
         val kind: Kind,
@@ -81,6 +84,7 @@ internal class RoomCommandController(
         val xid: String,
         val message: String,
         val ensureCurrent: () -> Unit,
+        val startup: RealtimeStartup?,
     ) {
 
         /**
@@ -160,6 +164,7 @@ internal class RoomCommandController(
      * @param kind The generation operation.
      * @param taskId The generation task owning the command.
      * @param createMessage Encodes the command with its assigned identifier.
+     * @param startup The shared startup budget used by HTTP relay, if any.
      * @param ensureCurrent Checks configuration validity until the first complete send succeeds.
      * @return The first successful send, independent of receipt arrival.
      */
@@ -167,6 +172,7 @@ internal class RoomCommandController(
         kind: Kind,
         taskId: String,
         createMessage: (String) -> String,
+        startup: RealtimeStartup? = null,
         ensureCurrent: () -> Unit = {},
     ): Deferred<Unit> = synchronized(lock) {
         if (closed) throw CancellationException("RTC command room is closed")
@@ -181,6 +187,7 @@ internal class RoomCommandController(
             xid,
             message,
             ensureCurrent,
+            startup,
         )
         pending[xid] = command
         command.result.invokeOnCompletion { error ->
@@ -297,7 +304,10 @@ internal class RoomCommandController(
         val relay = relayMessage ?: return null
         if (command.cancelled) return null
 
-        val job = scope.launch(start = CoroutineStart.LAZY) {
+        val job = scope.launch(
+            context = command.startup ?: EmptyCoroutineContext,
+            start = CoroutineStart.LAZY,
+        ) {
             currentCoroutineContext().ensureActive()
             synchronized(lock) {
                 try {

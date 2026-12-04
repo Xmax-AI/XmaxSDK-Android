@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
- * Records the durations of realtime generation startup stages.
+ * Records realtime generation stages and formats the startup or update outcome.
  *
  * @property clockNanos The monotonic clock returning nanoseconds.
  * @property log The output function receiving formatted log text.
@@ -33,32 +33,30 @@ internal class RealtimeTiming(
 ) {
 
     /**
-     * Measures startup stages and logs success or non-cancellation failure.
+     * Measures one request and reports its outcome once.
      *
-     * @param action The operation to perform.
+     * @param action The operation receiving its timing record.
      * @return The operation's successful result.
      */
     suspend fun <T> measure(
-        action: suspend () -> T,
+        action: suspend (Attempt) -> T,
     ): T {
         val attempt = Attempt(
             clockNanos,
             log,
         )
         return try {
-            withContext(attempt) { action() }
+            withContext(attempt) { action(attempt) }.also { attempt.report() }
         } catch (
             error: Throwable,
         ) {
-            attempt.fail(error)
+            attempt.report(error)
             throw error
-        } finally {
-            attempt.invalidate()
         }
     }
 
     /**
-     * The startup stages and outcome for one generation task, excluding other tasks' events.
+     * The timeline of a single generation request.
      *
      * @property clock The monotonic clock returning nanoseconds.
      * @property log The output function receiving formatted log text.
@@ -68,430 +66,185 @@ internal class RealtimeTiming(
         private val log: (String) -> Unit,
     ) : AbstractCoroutineContextElement(Key) {
 
-        /**
-         * The lock protecting startup measurements.
-         */
         private val lock = Any()
-
-        /**
-         * The startup origin and recorded stage timestamps.
-         */
         private val startedAt = clock()
 
-        /**
-         * Monotonic stage timestamps, in nanoseconds.
-         */
-        private val times = mutableMapOf<Stage, Long>()
+        /** Accumulated time per stage in first-visit order. */
+        private val durations = linkedMapOf<Stage, Long>()
+
+        private var activeStage: Stage? = null
+        private var stageStartedAt = startedAt
+        private var stoppedAt: Long? = null
+        private var reported = false
 
         /**
-         * The generation task associated with these measurements.
-         */
-        private var taskId: String? = null
-
-        /**
-         * Whether startup measurements have been finalized.
-         */
-        private var completed = false
-
-        /**
-         * Records the first occurrence of a stage unless measurement has ended.
+         * Ends the previous stage and starts the next stage at the same timestamp.
          *
-         * @param stage The startup stage to record.
+         * @param stage The next stage, or null when the previous stage finishes before the next begins.
          */
-        fun mark(
-            stage: Stage,
+        fun recordStage(
+            stage: Stage?,
         ) = synchronized(lock) {
-            if (!completed && stage !in times) {
-                times[stage] = clock()
-            }
+            if (stoppedAt != null || activeStage == stage) return@synchronized
+            val now = clock()
+            accumulate(now)
+            activeStage = stage
+            stageStartedAt = now
         }
 
         /**
-         * Associates the generation task and records the start of generation signaling.
-         *
-         * @param taskId The identifier associating the generation request with its result stream.
+         * Captures the endpoint when the first generated frame is confirmed.
          */
-        fun beginSignal(
-            taskId: String,
-        ) = synchronized(lock) {
-            if (!completed && this.taskId == null) {
-                this.taskId = taskId
-                times[Stage.SIGNAL_START] = clock()
-            }
+        fun stop() {
+            synchronized(lock) { freeze() }
         }
 
         /**
-         * Confirms result-stream readiness for the current task, ignoring other tasks.
+         * Freezes the timeline at the deadline and creates an error from its pending stage.
          *
-         * @param taskId The identifier associating the generation request with its result stream.
+         * @return The timeout error shared by the caller, cleanup, and the timing log.
          */
-        fun confirmRemoteStream(
-            taskId: String,
-        ) = markTask(
-            taskId,
-            Stage.STREAM_CONFIRMED,
-        )
-
-        /**
-         * Records a task's stage timestamp, ignoring duplicate and unrelated events.
-         *
-         * @param taskId The identifier associating the generation request with its result stream.
-         * @param stage The startup stage to record.
-         */
-        private fun markTask(
-            taskId: String,
-            stage: Stage,
-        ) = synchronized(lock) {
-            if (!completed && this.taskId == taskId && stage !in times) {
-                times[stage] = clock()
-            }
+        fun timeout(): XmaxError = synchronized(lock) {
+            val stage = activeStage ?: Stage.PREPARE_LOCAL_STREAM
+            if (stoppedAt == null) activeStage = stage
+            freeze()
+            XmaxError(XmaxErrorCode.TIMEOUT, stage.timeoutMessage())
         }
 
         /**
-         * Outputs startup and stage durations once per startup.
+         * Logs the measured outcome, excluding requests cancelled by the caller or lifecycle.
          *
-         * @param taskId The identifier associating the generation request with its result stream.
+         * @param error The operation failure, or null on success.
          */
-        fun finish(
-            taskId: String,
+        fun report(
+            error: Throwable? = null,
         ) {
             val message = synchronized(lock) {
-                if (completed || this.taskId != taskId) return
+                if (reported) return
+                reported = true
+                val finishedAt = freeze()
+                if (error is CancellationException || (error is XmaxError && error.code == XmaxErrorCode.CANCELLED)) return
 
-                completed = true
-                successMessage(clock())
-            }
-
-            log(message)
-        }
-
-        /**
-         * Logs completed stages and the pending stage after startup failure; cancellation is not logged as a
-         * failure.
-         *
-         * @param error The operation failure or SDK error.
-         */
-        fun fail(
-            error: Throwable,
-        ) {
-            val message = synchronized(lock) {
-                if (completed) return
-
-                completed = true
-                val isCancellation = error is CancellationException ||
-                    (error is XmaxError && error.code == XmaxErrorCode.CANCELLED)
-                if (isCancellation) return
-
-                failureMessage(
-                    clock(),
+                format(
+                    finishedAt,
                     error,
                 )
             }
-
             log(message)
         }
 
         /**
-         * Ends measurement and ignores later stage events.
+         * Captures the endpoint and the current stage's duration while holding the timeline lock.
+         *
+         * @return The captured endpoint, in nanoseconds.
          */
-        fun invalidate() = synchronized(lock) { completed = true }
+        private fun freeze(): Long {
+            stoppedAt?.let { return it }
+            val now = clock()
+            accumulate(now)
+            stoppedAt = now
+            return now
+        }
 
         /**
-         * Calculates a nonnegative duration between two timestamps, in milliseconds.
+         * Adds the latest interval to its stage while holding the timeline lock.
          *
-         * @param start The monotonic start timestamp in nanoseconds, or null if unrecorded.
-         * @param end The monotonic end timestamp in nanoseconds, or null if unrecorded.
-         * @return The nonnegative duration in milliseconds, or null if either timestamp is missing.
+         * @param now The monotonic end of the interval, in nanoseconds.
          */
-        private fun elapsed(
-            start: Long?,
-            end: Long?,
-        ): Double? =
-            if (start == null || end == null) null else (end - start).coerceAtLeast(0L) / 1_000_000.0
-
-        /**
-         * Formats milliseconds with one decimal place.
-         *
-         * @param value The duration in milliseconds.
-         * @return Text with one decimal place and the ms unit.
-         */
-        private fun ms(
-            value: Double,
-        ): String = String.format(
-            Locale.ROOT,
-            "%.1f ms",
-            value,
-        )
-
-        /**
-         * Selects Chinese or English text from the logging environment.
-         *
-         * @param chinese The text used in the China environment.
-         * @param english The text used in the global environment.
-         * @return Text in the configured log language.
-         */
-        private fun label(
-            chinese: String,
-            english: String,
-        ): String = XmaxLogger.localized(
-            chinese,
-            english,
-        )
-
-        /**
-         * Appends a measured stage only when its timestamps exist and its duration meets the threshold.
-         *
-         * @param title The log entry title.
-         * @param start The monotonic start timestamp in nanoseconds, or null if unrecorded.
-         * @param end The monotonic end timestamp in nanoseconds, or null if unrecorded.
-         * @param minimum The minimum logged stage duration, in milliseconds.
-         */
-        private fun MutableList<String>.addDuration(
-            title: String,
-            start: Long?,
-            end: Long?,
-            minimum: Double = 0.0,
+        private fun accumulate(
+            now: Long,
         ) {
-            elapsed(
-                start,
-                end,
-            )?.takeIf { it >= minimum }?.let {
-                add(
-                    "$title${label(
-                        "：",
-                        ": ",
-                    )}${ms(it)}",
-                )
+            activeStage?.let { stage ->
+                durations[stage] = (durations[stage] ?: 0L) + (now - stageStartedAt).coerceAtLeast(0L)
             }
         }
 
         /**
-         * Formats startup totals, connection stages, and first-frame wait time.
+         * Formats the total, stage details, and any error using the frozen timing record.
          *
-         * @param readyAt The monotonic first-frame-ready timestamp, in nanoseconds.
-         * @return The successful startup timing lines.
+         * @param finishedAt The captured endpoint, in nanoseconds.
+         * @param error The operation failure, or null on success.
+         * @return The timing log.
          */
-        private fun successMessage(
-            readyAt: Long,
+        private fun format(
+            finishedAt: Long,
+            error: Throwable?,
         ): String {
-            val lines = mutableListOf(
-                label(
-                    "实时生成启动耗时",
-                    "Realtime Generation Startup Timing",
-                ),
-            )
-            lines.addDuration(
-                "└─ ${label(
-                    "总耗时",
-                    "Total",
-                )}",
-                startedAt,
-                readyAt,
-            )
-            lines.addDuration(
-                "   ├─ ${label(
-                    "创建会话",
-                    "Session Creation",
-                )}",
-                times[Stage.SESSION_START],
-                times[Stage.SESSION_END],
-            )
-            lines.addDuration(
-                "   ├─ ${label(
-                    "RTC 进房",
-                    "RTC Room Join",
-                )}",
-                times[Stage.ROOM_START],
-                times[Stage.ROOM_END],
-            )
-            lines.addDuration(
-                "   ├─ ${label(
-                    "发布本地流",
-                    "Local Stream Publication",
-                )}",
-                times[Stage.PUBLICATION_START],
-                times[Stage.PUBLICATION_END],
-            )
-            lines.addDuration(
-                "   └─ ${label(
-                    "首帧到达",
-                    "First Frame Arrival",
-                )}",
-                times[Stage.SIGNAL_START],
-                readyAt,
-            )
-
-            return lines.joinToString("\n")
-        }
-
-        /**
-         * Formats elapsed time, the pending stage, and the startup failure.
-         *
-         * @param failedAt The monotonic failure timestamp, in nanoseconds.
-         * @param error The operation failure or SDK error.
-         * @return The failed startup diagnostic lines.
-         */
-        private fun failureMessage(
-            failedAt: Long,
-            error: Throwable,
-        ): String {
-            val lines = mutableListOf(
-                "实时生成启动未完成耗时 " +
-                    "(Incomplete Realtime Generation Startup Timing)",
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "已耗时",
-                    "Elapsed",
-                )}",
-                startedAt,
-                failedAt,
-            )
-            val pendingStage = when {
-                Stage.STREAM_CONFIRMED in times -> label(
-                    "等待首帧",
-                    "Waiting for First Frame",
-                )
-                Stage.SIGNAL_START in times -> label(
-                    "远端流订阅请求就绪",
-                    "Remote Stream Subscription Request Ready",
-                )
-                Stage.CONNECTION_END in times -> label(
-                    "连接后准备",
-                    "Post-Connection Setup",
-                )
-                Stage.ROOM_START in times && Stage.ROOM_END !in times -> label(
-                    "RTC 房间连接",
-                    "RTC Room Connection",
-                )
-                Stage.SESSION_END in times -> label(
-                    "RTC 房间连接准备",
-                    "RTC Room Setup",
-                )
-                Stage.SESSION_START in times -> label(
-                    "服务端会话创建",
-                    "Server Session Creation",
-                )
-                else -> label(
-                    "调用与本地准备",
-                    "Call and Local Setup",
-                )
+            val update = Stage.UPDATE_CONDITIONS in durations
+            val title = when {
+                update && error == null -> XmaxLogger.localized("实时生成条件更新耗时", "Realtime Generation Update Timing")
+                update -> XmaxLogger.localized("实时生成条件更新未完成耗时", "Incomplete Realtime Generation Update Timing")
+                error == null -> XmaxLogger.localized("实时生成启动耗时", "Realtime Generation Startup Timing")
+                else -> XmaxLogger.localized("实时生成启动未完成耗时", "Incomplete Realtime Generation Startup Timing")
             }
-            lines.add(
-                "├─ ${label(
-                    "停留阶段：",
-                    "Pending Stage: ",
-                )}$pendingStage",
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "服务端会话创建",
-                    "Server Session Creation",
-                )}",
-                times[Stage.SESSION_START],
-                times[Stage.SESSION_END] ?: failedAt,
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "RTC 房间连接",
-                    "RTC Room Connection",
-                )}",
-                times[Stage.ROOM_START],
-                times[Stage.ROOM_END] ?: failedAt,
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "实时连接",
-                    "Realtime Connection",
-                )}",
-                times[Stage.CONNECTION_START],
-                times[Stage.CONNECTION_END] ?: failedAt,
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "远端流订阅请求就绪",
-                    "Remote Stream Subscription Request Ready",
-                )}",
-                times[Stage.SIGNAL_START],
-                times[Stage.STREAM_CONFIRMED] ?: failedAt,
-            )
-            lines.addDuration(
-                "├─ ${label(
-                    "等待首帧到达",
-                    "Waiting for First Frame",
-                )}",
-                times[Stage.STREAM_CONFIRMED],
-                failedAt,
-            )
-            lines.add(
-                "└─ ${label(
-                    "失败原因：",
-                    "Failure Reason: ",
-                )}${ErrorMessageFormatter.format(error)}",
-            )
+            val separator = XmaxLogger.localized("：", ": ")
+            val total = if (error == null) XmaxLogger.localized("总耗时", "Total") else XmaxLogger.localized("已耗时", "Elapsed")
+            val details = mutableListOf("$total$separator${milliseconds(finishedAt - startedAt)}")
+            if (error != null) {
+                activeStage?.let { stage ->
+                    val pending = XmaxLogger.localized("停留阶段", "Pending Stage")
+                    details += "$pending$separator${stage.label()}"
+                }
+            }
+            durations.forEach { (stage, duration) ->
+                details += "${stage.label()}$separator${milliseconds(duration)}"
+            }
+            if (error != null) {
+                val reason = if (error is XmaxError && error.code == XmaxErrorCode.TIMEOUT) {
+                    error.message.orEmpty()
+                } else {
+                    ErrorMessageFormatter.format(error)
+                }
+                val failure = XmaxLogger.localized("失败原因", "Failure Reason")
+                details += "$failure$separator$reason"
+            }
 
-            return lines.joinToString("\n")
+            return buildList {
+                add(title)
+                details.forEachIndexed { index, line ->
+                    val branch = if (index == details.lastIndex) "└─ " else "├─ "
+                    add(branch + line)
+                }
+            }.joinToString("\n")
         }
 
-        /**
-         * The coroutine context key for the current startup measurement.
-         */
+        private fun milliseconds(
+            nanos: Long,
+        ): String = String.format(Locale.ROOT, "%.1f ms", nanos.coerceAtLeast(0L) / 1_000_000.0)
+
+        /** Identifies the timeline in the request's coroutine context. */
         companion object Key : CoroutineContext.Key<Attempt>
     }
 
     /**
-     * A timestamped stage in generation startup.
+     * The steps reported by startup timings and deadline errors.
+     *
+     * @property chinese The stage label for Chinese logs.
+     * @property english The stage label for English logs.
+     * @property action The action described in the timeout error.
      */
-    enum class Stage {
+    enum class Stage(
+        private val chinese: String,
+        private val english: String,
+        private val action: String,
+    ) {
+        PREVIOUS_CLEANUP("等待上一轮清理", "Previous Request Cleanup", "waiting for the previous request to finish cleanup"),
+        CREATE_SESSION("创建会话", "Session Creation", "creating the session"),
+        INITIALIZE_RTC("初始化 RTC", "RTC Initialization", "initializing RTC"),
+        PREPARE_LOCAL_STREAM("准备本地流", "Local Stream Preparation", "preparing the local stream"),
+        JOIN_ROOM("RTC 入房", "RTC Room Join", "joining the RTC room"),
+        PUBLISH_LOCAL_STREAM("发布本地流", "Local Stream Publication", "publishing the local stream"),
+        SUBMIT_START("提交开始信令", "Start Signal Submission", "submitting the start command"),
+        WAIT_REMOTE_STREAM("等待远端流", "Remote Stream Wait", "waiting for the remote stream"),
+        WAIT_FIRST_FRAME("等待首帧", "First Frame Wait", "waiting for the first frame"),
+        UPDATE_CONDITIONS("更新生成条件", "Generation Conditions Update", "updating the generation conditions");
 
-        /**
-         * Realtime connection starts.
-         */
-        CONNECTION_START,
+        /** Returns the label in the configured log language. */
+        fun label(): String = XmaxLogger.localized(chinese, english)
 
-        /**
-         * Server session creation starts.
-         */
-        SESSION_START,
-
-        /**
-         * Server session creation completes.
-         */
-        SESSION_END,
-
-        /**
-         * Joining the RTC room starts.
-         */
-        ROOM_START,
-
-        /**
-         * RTC room entry is confirmed.
-         */
-        ROOM_END,
-
-        /**
-         * Local media publication starts.
-         */
-        PUBLICATION_START,
-
-        /**
-         * The local media publication call completes.
-         */
-        PUBLICATION_END,
-
-        /**
-         * The realtime connection and related components are ready.
-         */
-        CONNECTION_END,
-
-        /**
-         * Sending the generation request starts.
-         */
-        SIGNAL_START,
-
-        /**
-         * The current task's result stream is confirmed.
-         */
-        STREAM_CONFIRMED,
+        /** Returns the message reported when the deadline expires at this stage. */
+        fun timeoutMessage(): String =
+            if (this == UPDATE_CONDITIONS) "Realtime generation timed out while $action."
+            else "Realtime generation startup timed out while $action."
     }
 }

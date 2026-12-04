@@ -11,8 +11,6 @@
 package ai.xmax.sdk.stream.room
 
 import ai.xmax.sdk.LogPayloadFormatter
-import ai.xmax.sdk.RealtimeTiming
-import kotlinx.coroutines.currentCoroutineContext
 import ai.xmax.sdk.cleanupAfterFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import ai.xmax.sdk.foundation.rtc.RemoteStream
 import ai.xmax.sdk.RealtimeContext
 import ai.xmax.sdk.RealtimePoint
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
@@ -111,10 +110,7 @@ internal class RoomController(
 
         try {
             heartbeat.stop()
-            val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
-            timing?.mark(RealtimeTiming.Stage.ROOM_START)
             rtcManager.joinRoom(connection.room)
-            timing?.mark(RealtimeTiming.Stage.ROOM_END)
             ensureActive()
 
             val activated = synchronized(stateLock) {
@@ -200,6 +196,7 @@ internal class RoomController(
      * @param faceRestoration Whether to enable face restoration through `face_replace`.
      * @param targetVideoFormat The downlink output format.
      * @param paddingContain Whether the server fits input and removes padding from output.
+     * @param startup The shared startup budget for a public generation request, if any.
      * @return The first complete send result, independent of service receipts.
      */
     override fun startGeneration(
@@ -209,6 +206,7 @@ internal class RoomController(
         faceRestoration: Boolean,
         targetVideoFormat: RealtimeVideoFormat?,
         paddingContain: Boolean,
+        startup: RealtimeStartup?,
     ): Deferred<Unit> = synchronized(stateLock) {
         val userId = requireUserId()
         val (minimum, maximum) = downlinkBitrates(targetVideoFormat ?: videoFormat)
@@ -229,6 +227,7 @@ internal class RoomController(
                     xid = xid,
                 )
             },
+            startup = startup,
         )
     }
 
@@ -303,6 +302,7 @@ internal class RoomController(
      * @param context The generation prompt and reference media.
      * @param faceRestoration Whether to enable face restoration through `face_replace`.
      * @param paddingContain Whether the server fits input and removes padding from output.
+     * @param startup The shared startup budget for a public generation request, if any.
      * @return The first complete send result, independent of service receipts.
      */
     override fun changeGenerationCondition(
@@ -311,6 +311,7 @@ internal class RoomController(
         context: RealtimeContext,
         faceRestoration: Boolean,
         paddingContain: Boolean,
+        startup: RealtimeStartup?,
     ): Deferred<Unit> = synchronized(stateLock) {
         val userId = requireUserId()
         commands.send(
@@ -327,6 +328,7 @@ internal class RoomController(
                     xid = xid,
                 )
             },
+            startup = startup,
         )
     }
 

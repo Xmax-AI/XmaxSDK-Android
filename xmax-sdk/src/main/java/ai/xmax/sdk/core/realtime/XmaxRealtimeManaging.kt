@@ -549,6 +549,8 @@ public interface XmaxRealtimeManaging {
      *
      * Requires an open connection with published input or a server-read video source. New tasks
      * become GENERATING after result-stream confirmation and first-frame readiness.
+     * Startup has 30 seconds from this call to confirm the first frame. An active task's conditions
+     * update uses the same limit and completes once the update is sent.
      * Both overloads prefer the latest request: a new call cancels the
      * pending request with CancellationException without reporting a business failure. Disconnect
      * and close cancel pending generation without resuming it after cleanup.
@@ -557,7 +559,8 @@ public interface XmaxRealtimeManaging {
      * conditions thereafter.
      * @param faceRestoration Whether to restore the original face; defaults to false and is sent on every
      * call.
-     * @throws XmaxError With [XmaxErrorCode.OPERATION_NOT_ALLOWED] if local publication has stopped.
+     * @throws XmaxError With [XmaxErrorCode.TIMEOUT] and a message describing the pending step if the deadline expires, or
+     * [XmaxErrorCode.OPERATION_NOT_ALLOWED] if local publication has stopped.
      */
     public suspend fun startGeneration(
         context: RealtimeContext?,
@@ -570,8 +573,7 @@ public interface XmaxRealtimeManaging {
      * Local video file playback continues during connection and generation. An existing connection
      * is reused. When the connection is idle, the SDK configures and publishes the selected local input
      * as needed before requesting generation. Bind the returned remote stream to display results.
-     * Pending requests follow the same latest-request cancellation rules as the conditions-only
-     * overload.
+     * The 30-second startup deadline and latest-request cancellation rules also apply to this overload.
      *
      * @param localStream The active local media stream owned by this manager.
      * @param context The generation conditions. Required for the first request; null reuses cached
@@ -579,6 +581,7 @@ public interface XmaxRealtimeManaging {
      * @param faceRestoration Whether to restore the original face; defaults to false and is sent on every
      * call.
      * @return The remote media stream for the current RTC connection.
+     * @throws XmaxError With [XmaxErrorCode.TIMEOUT] and a message describing the pending step if the deadline expires.
      */
     public suspend fun startGeneration(
         localStream: RealtimeMediaStream,

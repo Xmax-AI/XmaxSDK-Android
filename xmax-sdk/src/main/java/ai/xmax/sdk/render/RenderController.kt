@@ -16,6 +16,7 @@ import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.render.video.RealtimeMediaFrameDispatcher
 import ai.xmax.sdk.RealtimeBeautyErrorListener
 import ai.xmax.sdk.RealtimeBeautyOption
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.XmaxLogger
 import ai.xmax.sdk.RealtimeVideoTrack
 import ai.xmax.sdk.RealtimeMediaFrameListener
@@ -452,6 +453,11 @@ internal class RenderController(
             code = XmaxErrorCode.RTC_ERROR,
             message = "Remote video stream is unavailable",
         )
+
+        if (currentCoroutineContext()[RealtimeStartup] != null) {
+            current.ready.await()
+            return
+        }
 
         try {
             withTimeout(remoteFrameReadyTimeoutMillis) { current.ready.await() }

@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc
 
+import ai.xmax.sdk.RealtimeStartup
 import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
 import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
@@ -417,8 +418,10 @@ internal class RtcManager(
         }
 
         try {
-            withTimeout(joinTimeoutMillis) {
+            if (currentCoroutineContext()[RealtimeStartup] != null) {
                 pending.result.await()
+            } else {
+                withTimeout(joinTimeoutMillis) { pending.result.await() }
             }
         } catch (
             error: TimeoutCancellationException,
