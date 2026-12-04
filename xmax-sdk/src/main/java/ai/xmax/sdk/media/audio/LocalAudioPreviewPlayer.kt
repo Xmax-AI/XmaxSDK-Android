@@ -15,6 +15,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
+import java.nio.ByteBuffer
 
 /**
  * Plays decoded 48 kHz mono PCM for local video preview.
@@ -84,13 +86,13 @@ internal class LocalAudioPreviewPlayer {
     fun enqueue(
         frame: AudioFrame,
     ) {
+        val track = audioTrack ?: return
         val data = frame.dataBytes()
-        audioTrack?.write(
-            data,
-            0,
-            data.size,
-            AudioTrack.WRITE_NON_BLOCKING,
-        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            track.write(data, 0, data.size, AudioTrack.WRITE_NON_BLOCKING)
+        } else {
+            track.write(ByteBuffer.wrap(data), data.size, AudioTrack.WRITE_NON_BLOCKING)
+        }
     }
 
     /**

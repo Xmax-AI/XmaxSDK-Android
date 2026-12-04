@@ -41,6 +41,7 @@ import android.util.Range
 import android.util.Size
 import android.view.Surface
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -65,12 +66,15 @@ internal class Camera2Capture(
     /**
      * The system service used to enumerate and open camera devices.
      */
-    private val manager = context.getSystemService(CameraManager::class.java)
+    private val manager by lazy {
+        ContextCompat.getSystemService(context, CameraManager::class.java)
+            ?: throw cameraError("The Android camera service is unavailable")
+    }
 
     /**
      * The system service used to resolve the display orientation.
      */
-    private val windowManager = context.getSystemService(WindowManager::class.java)
+    private val windowManager = ContextCompat.getSystemService(context, WindowManager::class.java)
 
     /**
      * The currently open or opening camera.
@@ -168,7 +172,7 @@ internal class Camera2Capture(
     ): ConfigurationForCamera {
         val (camera, properties) = resolveCamera(selection)
         val sensorOrientation = properties.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-        val displayRotation = windowManager.defaultDisplay.rotation
+        val displayRotation = windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
         val displayDegrees = when (displayRotation) {
             Surface.ROTATION_90 -> 90
             Surface.ROTATION_180 -> 180

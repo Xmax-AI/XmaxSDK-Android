@@ -151,7 +151,9 @@ internal class RealtimeBeautyFrameBuffer private constructor(
             }
         }
 
-        /** Keeps platform shared-memory references out of the Android 6 to 8.0 path. */
+        /**
+         * Keeps platform shared-memory references isolated to Android 8.1 and later.
+         */
         @RequiresApi(27)
         private object PlatformMemory {
 

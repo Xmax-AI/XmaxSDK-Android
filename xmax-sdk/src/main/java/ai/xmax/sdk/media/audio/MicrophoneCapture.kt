@@ -25,6 +25,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -84,7 +86,7 @@ internal class AudioRecordCapture(
     /**
      * Provides the currently available Android audio inputs.
      */
-    private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val audioManager = ContextCompat.getSystemService(context, AudioManager::class.java)
 
     /**
      * The recorder and read thread, serialized by the camera controller.
@@ -101,12 +103,12 @@ internal class AudioRecordCapture(
      * Verifies that the selected input is currently attached without starting a recorder.
      *
      * @param deviceId The Android audio input identifier.
-     * @throws XmaxError If the input is unavailable.
+     * @throws XmaxError If the input is unavailable or Android does not support explicit routing.
      */
     override suspend fun validateDevice(
         deviceId: String,
     ) {
-        withContext(Dispatchers.IO) { requireInputDevice(deviceId) }
+        withContext(Dispatchers.IO) { requireInputRoute(deviceId) }
     }
 
     /**
@@ -126,16 +128,14 @@ internal class AudioRecordCapture(
 
         // Commit ownership before returning to the caller's cancellable dispatcher.
         withContext(Dispatchers.IO + NonCancellable) {
-            val device = deviceId?.let(::requireInputDevice)
+            val route = deviceId?.let(::requireInputRoute)
             val recorder = createRecorder()
-            val session = Session(recorder, device, onFrame, onError)
+            val session = Session(recorder, onFrame, onError)
             try {
-                if (device != null && !recorder.setPreferredDevice(device)) {
-                    throw microphoneError("Android rejected audio input ${device.id}")
-                }
+                route?.select(recorder)
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                session.verifyInput()
+                session.verifyInput(route)
                 session.worker.start()
                 active = session
             } catch (error: Exception) {
@@ -148,17 +148,19 @@ internal class AudioRecordCapture(
     }
 
     /**
-     * Resolves an enumerated ID to an audio input that is currently attached.
+     * Resolves an enumerated input and checks whether explicit routing is available.
      *
      * @param deviceId The Android audio input identifier.
-     * @return The matching Android input device.
+     * @return The route for the selected Android input.
      */
-    private fun requireInputDevice(
+    private fun requireInputRoute(
         deviceId: String,
-    ): AudioDeviceInfo = audioManager
-        ?.getDevices(AudioManager.GET_DEVICES_INPUTS)
-        ?.firstOrNull { it.id.toString() == deviceId }
-        ?: throw XmaxError(XmaxErrorCode.INVALID_CONFIGURATION, "Audio input $deviceId is unavailable")
+    ): InputRoute {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            throw XmaxError(XmaxErrorCode.OPERATION_NOT_ALLOWED, "Selecting an audio input requires Android 6.0 or later")
+        }
+        return SelectedInputRoute(audioManager, deviceId)
+    }
 
     /**
      * Selects a supported mono PCM recorder. Some devices only support 44.1 kHz input.
@@ -218,14 +220,11 @@ internal class AudioRecordCapture(
      * Owns one recorder and its fixed-size PCM read loop.
      *
      * @property recorder The initialized recorder.
-     * @property device The explicitly selected input to verify, if present.
      * @property onFrame The receiver of complete PCM packets.
      * @property onError The receiver of an unrecoverable audio failure.
      */
-    @Suppress("DEPRECATION")
     private class Session(
         val recorder: AudioRecord,
-        private val device: AudioDeviceInfo?,
         private val onFrame: (AudioFrame) -> Unit,
         private val onError: (XmaxError) -> Unit,
     ) {
@@ -241,15 +240,9 @@ internal class AudioRecordCapture(
         private val inputLost = AtomicBoolean(false)
 
         /**
-         * Stops delivery if Android routes a running recorder away from the selected input.
+         * Unregisters the monitor for the explicitly selected input, if present.
          */
-        private val routingListener = device?.let { input ->
-            AudioRecord.OnRoutingChangedListener { record ->
-                if (!stopping.get() && record.routedDevice?.id != input.id && inputLost.compareAndSet(false, true)) {
-                    onError(microphoneError("Android stopped routing recording to audio input ${input.id}"))
-                }
-            }
-        }
+        private var stopRoutingMonitor: (() -> Unit)? = null
 
         /**
          * The worker draining the recorder's PCM buffers.
@@ -258,22 +251,26 @@ internal class AudioRecordCapture(
 
         /**
          * Waits for Android to apply routing before publishing any microphone audio.
+         *
+         * @param route The explicit routing request, or null to use the system default input.
          */
-        suspend fun verifyInput() {
-            val input = device ?: return
-            val routed = withTimeoutOrNull(1_000L) {
-                while (recorder.routedDevice?.id != input.id) delay(20L)
-                true
+        suspend fun verifyInput(
+            route: InputRoute?,
+        ) {
+            stopRoutingMonitor = route?.monitor(recorder) { inputId ->
+                if (!stopping.get() && inputLost.compareAndSet(false, true)) {
+                    onError(microphoneError("Android stopped routing recording to audio input $inputId"))
+                }
             }
-            if (routed != true) throw microphoneError("Android did not route recording to audio input ${input.id}")
-            recorder.addOnRoutingChangedListener(checkNotNull(routingListener), Handler(Looper.getMainLooper()))
         }
 
         /**
          * Removes the explicit input routing monitor.
          */
         fun stopCheckingInput() {
-            routingListener?.let(recorder::removeOnRoutingChangedListener)
+            val stop = stopRoutingMonitor ?: return
+            stopRoutingMonitor = null
+            stop()
         }
 
         /**
@@ -291,7 +288,7 @@ internal class AudioRecordCapture(
 
             try {
                 while (!stopping.get() && !inputLost.get()) {
-                    val count = recorder.read(samples, offset, samples.size - offset, AudioRecord.READ_BLOCKING)
+                    val count = recorder.read(samples, offset, samples.size - offset)
                     if (stopping.get() || inputLost.get()) return
                     check(count > 0) { "AudioRecord read failed ($count)" }
 
@@ -318,7 +315,7 @@ internal class AudioRecordCapture(
         }
 
         /**
-         * Resolves the first sample time, using the first packet's read completion on API 23.
+         * Resolves the first sample time, using the first packet's read completion before API 24.
          *
          * @param timestamp Storage for the hardware position and clock.
          * @param samples The number of samples in the first packet.
@@ -335,6 +332,93 @@ internal class AudioRecordCapture(
                 SystemClock.elapsedRealtimeNanos() / 1_000L - samples * 1_000_000L / recorder.sampleRate
             }
             return timeUs.coerceAtLeast(0)
+        }
+    }
+
+    /**
+     * Selects and monitors an explicit recording input.
+     */
+    private interface InputRoute {
+
+        /**
+         * Requests that Android route the recorder to the selected input.
+         *
+         * @param recorder The initialized recorder before capture starts.
+         */
+        fun select(
+            recorder: AudioRecord,
+        )
+
+        /**
+         * Verifies the active route and watches for subsequent changes.
+         *
+         * @param recorder The running recorder.
+         * @param onInputLost The callback receiving the selected input ID if Android stops using it.
+         * @return The function that unregisters the routing listener.
+         */
+        suspend fun monitor(
+            recorder: AudioRecord,
+            onInputLost: (Int) -> Unit,
+        ): () -> Unit
+    }
+
+    /**
+     * Uses the Android 6.0 recording routing APIs for an explicitly selected device.
+     *
+     * @param audioManager The audio service used to enumerate available inputs.
+     * @param deviceId The identifier returned by device enumeration.
+     */
+    @RequiresApi(Build.VERSION_CODES.M)
+    @Suppress("DEPRECATION")
+    private class SelectedInputRoute(
+        audioManager: AudioManager?,
+        deviceId: String,
+    ) : InputRoute {
+
+        /**
+         * The attached input matching the requested identifier.
+         */
+        private val device: AudioDeviceInfo = audioManager
+            ?.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            ?.firstOrNull { it.id.toString() == deviceId }
+            ?: throw XmaxError(XmaxErrorCode.INVALID_CONFIGURATION, "Audio input $deviceId is unavailable")
+
+        /**
+         * Requests the selected input before recording starts.
+         *
+         * @param recorder The initialized recorder.
+         */
+        override fun select(
+            recorder: AudioRecord,
+        ) {
+            if (!recorder.setPreferredDevice(device)) {
+                throw microphoneError("Android rejected audio input ${device.id}")
+            }
+        }
+
+        /**
+         * Waits for the selected route and observes whether it is later lost.
+         *
+         * @param recorder The running recorder.
+         * @param onInputLost The callback receiving the selected input ID if Android stops using it.
+         * @return The function that unregisters the routing listener.
+         */
+        override suspend fun monitor(
+            recorder: AudioRecord,
+            onInputLost: (Int) -> Unit,
+        ): () -> Unit {
+            val inputId = device.id
+            val routed = withTimeoutOrNull(1_000L) {
+                while (recorder.routedDevice?.id != inputId) delay(20L)
+                true
+            }
+            if (routed != true) throw microphoneError("Android did not route recording to audio input $inputId")
+
+            val listener = AudioRecord.OnRoutingChangedListener { record ->
+                if (record.routedDevice?.id != inputId) onInputLost(inputId)
+            }
+            recorder.addOnRoutingChangedListener(listener, Handler(Looper.getMainLooper()))
+            return { recorder.removeOnRoutingChangedListener(listener) }
         }
     }
 }

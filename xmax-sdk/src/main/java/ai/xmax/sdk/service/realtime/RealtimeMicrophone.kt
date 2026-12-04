@@ -26,7 +26,7 @@ public sealed interface RealtimeMicrophone {
     public data object SystemDefault : RealtimeMicrophone
 
     /**
-     * Captures from an explicitly selected audio input.
+     * Captures from an explicitly selected audio input on Android 6.0 or later.
      *
      * @property id The identifier returned by [MediaDevices.listMicrophoneDevices].
      */

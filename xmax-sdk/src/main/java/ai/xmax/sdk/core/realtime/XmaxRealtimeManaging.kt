@@ -506,6 +506,7 @@ public interface XmaxRealtimeManaging {
      *
      * While previewing, the selection takes effect on the next connection. While connected without
      * an active generation, the input is switched and its route is verified.
+     * Explicit device selection requires Android 6.0 or later.
      * Generation blocks switching with [XmaxErrorCode.OPERATION_NOT_ALLOWED].
      *
      * @param deviceId The identifier returned by [MediaDevices.listMicrophoneDevices], or null to use

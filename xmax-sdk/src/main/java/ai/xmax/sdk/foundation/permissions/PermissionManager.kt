@@ -15,6 +15,7 @@ import ai.xmax.sdk.XmaxErrorCode
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 
 /**
  * Checks camera and microphone permissions; your app's Activity owns runtime permission requests.
@@ -48,10 +49,10 @@ internal class PermissionManager(
         context: Context,
     ) : this(
         isCameraPermissionGranted = {
-            context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         },
         isMicrophonePermissionGranted = {
-            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         },
     )
 

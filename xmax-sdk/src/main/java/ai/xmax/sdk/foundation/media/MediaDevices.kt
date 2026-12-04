@@ -10,11 +10,15 @@
 
 package ai.xmax.sdk
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -35,7 +39,7 @@ public object MediaDevices {
     public suspend fun listCameraDevices(
         context: Context,
     ): List<CameraDevice> = withContext(Dispatchers.IO) {
-        val manager = context.applicationContext.getSystemService(CameraManager::class.java)
+        val manager = ContextCompat.getSystemService(context.applicationContext, CameraManager::class.java)
             ?: return@withContext emptyList()
 
         val ids = try {
@@ -58,6 +62,7 @@ public object MediaDevices {
      * Lists connected audio inputs without requesting recording permission.
      *
      * Each call takes a fresh snapshot on an I/O dispatcher. The list can include virtual inputs.
+     * Enumeration returns an empty list before Android 6.0.
      *
      * @param context The Android context used to access the audio service.
      * @return The audio inputs reported by Android, or an empty list if the list cannot be read.
@@ -65,16 +70,29 @@ public object MediaDevices {
     public suspend fun listMicrophoneDevices(
         context: Context,
     ): List<MicrophoneDevice> = withContext(Dispatchers.IO) {
-        val manager = context.applicationContext.getSystemService(AudioManager::class.java)
-            ?: return@withContext emptyList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@withContext emptyList()
+        readMicrophoneDevices(context.applicationContext)
+    }
+
+    /**
+     * Snapshots the inputs reported by the audio service.
+     *
+     * @param context The application context used to obtain the audio service.
+     * @return The current audio inputs or an empty list if the service cannot report them.
+     */
+    @RequiresApi(Build.VERSION_CODES.M)
+    private fun readMicrophoneDevices(
+        context: Context,
+    ): List<MicrophoneDevice> {
+        val manager = context.getSystemService(AudioManager::class.java) ?: return emptyList()
 
         val inputs = try {
             manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
         } catch (_: SecurityException) {
-            return@withContext emptyList()
+            return emptyList()
         }
 
-        inputs.map { input ->
+        return inputs.map { input ->
             MicrophoneDevice(
                 id = input.id.toString(),
                 name = input.productName?.toString().orEmpty().ifBlank { "Audio input" },
@@ -122,6 +140,8 @@ public object MediaDevices {
     ): CameraDevice {
         val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
         val hardwareLevel = characteristics.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
+        // Camera2 metadata uses these inlined values even on older vendor implementations.
+        @SuppressLint("InlinedApi")
         val isExternal = facing == CameraCharacteristics.LENS_FACING_EXTERNAL ||
             hardwareLevel == CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL
         val position = when {

@@ -27,7 +27,7 @@ android {
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
-        minSdk = 23
+        minSdk = 21
         aarMetadata {
             minCompileSdk = 36
         }
