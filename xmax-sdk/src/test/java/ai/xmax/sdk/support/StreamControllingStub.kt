@@ -25,6 +25,19 @@ internal abstract class StreamControllingStub(
     now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : StreamControlling {
     override val remoteAudioVolume: Float get() = 1f
+    var isLocalVideoPublished: Boolean = false
+        protected set
+    private var isLocalAudioPublished = false
+    override fun hasLocalPublication(includeAudio: Boolean): Boolean =
+        isLocalVideoPublished && isLocalAudioPublished == includeAudio
+    override suspend fun publishLocalStream(includeAudio: Boolean) {
+        isLocalVideoPublished = true
+        isLocalAudioPublished = includeAudio
+    }
+    override suspend fun unpublishLocalStream() {
+        isLocalVideoPublished = false
+        isLocalAudioPublished = false
+    }
     private val quality = QualityController(RtcManagingStub(), history = history, now = now)
 
     override val qualityConfiguration: QualityConfiguration? get() = quality.qualityConfiguration

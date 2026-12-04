@@ -430,6 +430,19 @@ internal class RenderController(
     }
 
     /**
+     * Updates the interaction mapping for a reused result track.
+     *
+     * @param track The remote video track bound to the existing room.
+     * @param size The resolved dimensions of the newly selected local input.
+     */
+    override fun updateRemoteInputSize(
+        track: RealtimeVideoTrack,
+        size: VideoSize,
+    ) {
+        TrajectoryRegistry.binding(track)?.updateResolvedMediaSize(size)
+    }
+
+    /**
      * Waits for the first remote frame ready for display.
      *
      * An expired stream or timeout ends the wait with an error.

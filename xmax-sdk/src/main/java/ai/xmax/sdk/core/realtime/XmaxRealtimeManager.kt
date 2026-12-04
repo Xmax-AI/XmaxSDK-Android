@@ -736,6 +736,20 @@ internal class XmaxRealtimeManager(
         action: suspend (MediaControlling) -> T,
     ): T =
         execute(OperationKind.MEDIA) { token ->
+            val current = currentState
+            if (sourceRemoteAudioVolume != null && current.connectionState == RealtimeConnectionState.CONNECTED &&
+                connectionManager.currentSessionId.isNotEmpty()
+            ) {
+                // Only one local source is active. Release its publication before starting the replacement preview.
+                connectionManager.unpublishLocalStream()
+                mediaController.stopLocalStream()
+                token.ensureCurrent()
+                val result = action(mediaController)
+                token.ensureCurrent()
+                streamController.setRemoteAudioVolume(sourceRemoteAudioVolume)
+                return@execute result
+            }
+
             ensureLocalMediaCanChange()
             if (sourceRemoteAudioVolume != null) {
                 token.commit(RealtimeState(RealtimeConnectionState.PREPARING))
@@ -1032,6 +1046,7 @@ internal class XmaxRealtimeManager(
                     token,
                     context,
                     faceRestoration,
+                    publishIfNeeded = true,
                 )
                 remote
             }
@@ -1054,15 +1069,16 @@ internal class XmaxRealtimeManager(
      * @param token The token used to verify that the current operation remains valid.
      * @param context The requested conditions, or null to reuse the most recent successful conditions.
      * @param faceRestoration Whether to restore the original face.
+     * @param publishIfNeeded Whether the supplied local stream may be published before starting.
      */
     private suspend fun performStartGeneration(
         token: XmaxRealtimeLifecycleManager.Token,
         context: RealtimeContext?,
         faceRestoration: Boolean,
+        publishIfNeeded: Boolean = false,
     ) {
         val current = currentState
-        val format = mediaController.currentVideoFormat
-        if (connectionManager.currentSessionId.isEmpty() || format == null ||
+        if (connectionManager.currentSessionId.isEmpty() ||
             current.connectionState !in setOf(
                 RealtimeConnectionState.CONNECTED,
                 RealtimeConnectionState.GENERATING,
@@ -1070,6 +1086,13 @@ internal class XmaxRealtimeManager(
             throw invalid("Realtime connection is not open")
         }
 
+        val publishLocalMedia = mediaController.networkVideoReference == null
+        val includeAudio = mediaController.hasAudio
+        val hasPublication = streamController.hasLocalPublication(includeAudio)
+        if (!publishIfNeeded && publishLocalMedia && !hasPublication) {
+            throw XmaxError(XmaxErrorCode.OPERATION_NOT_ALLOWED, "Publish a local stream by passing it to startGeneration")
+        }
+        val format = mediaController.currentVideoFormat ?: throw invalid("There is no active local stream")
         val resolvedContext = (context ?: generationManager.cachedContext)?.let { supplied ->
             mediaController.networkVideoReference?.let { supplied.copy(referenceVideo = it) } ?: supplied
         }
@@ -1105,12 +1128,22 @@ internal class XmaxRealtimeManager(
         }
 
         generationManager.validateContext(resolvedContext)
-        val target = connectionManager.prepareQuality(
-            format,
-            configuration,
-            publishLocalMedia = mediaController.networkVideoReference == null,
-        )
-        token.setFailureScope(TerminationScope.CONNECTION)
+        val republish = publishIfNeeded && publishLocalMedia &&
+            (!hasPublication || !connectionManager.acceptsInput(format, includeAudio))
+        val target = if (republish) {
+            try {
+                connectionManager.republishLocalStream(format, includeAudio, configuration) {
+                    mediaController.startMicrophoneCapture()
+                }
+            } catch (error: Throwable) {
+                cleanupAfterFailure(error, { mediaController.stopMicrophoneCapture() })
+                throw error
+            }
+        } else {
+            connectionManager.prepareQuality(format, configuration, publishLocalMedia)
+        }
+        token.ensureCurrent()
+        token.setFailureScope(if (republish) TerminationScope.GENERATION else TerminationScope.CONNECTION)
         var taskId = ""
 
         try {
@@ -1168,6 +1201,18 @@ internal class XmaxRealtimeManager(
             )
             throw error
         }
+    }
+
+    /**
+     * Stops generation while retaining the current connection and preview.
+     *
+     * @param unpublishStream Whether to stop publishing local audio and video.
+     */
+    override suspend fun stopGeneration(
+        unpublishStream: Boolean,
+    ) {
+        invalidateQualitySamples()
+        lifecycleManager.stopGeneration(unpublishStream)
     }
 
     /**

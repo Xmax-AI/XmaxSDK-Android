@@ -17,6 +17,10 @@ import ai.xmax.sdk.media.MediaControlling
 import ai.xmax.sdk.media.interaction.InteractionFrame
 import ai.xmax.sdk.render.RenderControlling
 import ai.xmax.sdk.render.RenderController
+import ai.xmax.sdk.stream.StreamController
+import ai.xmax.sdk.stream.room.RoomController
+import ai.xmax.sdk.stream.room.RoomHeartbeat
+import ai.xmax.sdk.stream.room.RtcManagingCall
 import ai.xmax.sdk.stream.room.RtcManagingStub
 import ai.xmax.sdk.service.realtime.*
 import ai.xmax.sdk.service.media.MediaService
@@ -1633,6 +1637,167 @@ class XmaxRealtimeManagerTest {
         f.manager.close()
     }
 
+    @Test fun `stop unpublishes by default and explicit input restarts in the same session`() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val local = f.manager.createLocalCameraStream(format, microphone = RealtimeMicrophone.SystemDefault)
+        f.stream.confirmation.complete(Unit)
+        f.manager.startGeneration(local, RealtimeContext("first"))
+        val oldTask = f.manager.currentState.taskId
+
+        f.manager.stopGeneration()
+
+        assertEquals(RealtimeConnectionState.CONNECTED, f.manager.currentState.connectionState)
+        assertEquals("session-1", f.manager.currentState.sessionId)
+        assertNull(f.manager.currentState.taskId)
+        assertSame(local.videoTrack, f.media.currentTrack)
+        assertFalse(f.stream.isLocalVideoPublished)
+        assertEquals(1, f.media.microphoneStopCount)
+        val error = runCatching { f.manager.startGeneration(RealtimeContext("invalid")) }.exceptionOrNull() as XmaxError
+        assertEquals(XmaxErrorCode.OPERATION_NOT_ALLOWED, error.code)
+        assertEquals(listOf("first"), f.stream.startedPrompts)
+
+        f.manager.startGeneration(local, null)
+
+        assertEquals(listOf("first", "first"), f.stream.startedPrompts)
+        assertEquals(listOf(true), f.stream.republishedAudio)
+        assertEquals(2, f.media.microphoneStartCount)
+        assertTrue(f.manager.currentState.taskId != oldTask)
+        assertEquals(1, f.session.count)
+        assertTrue(f.session.closed.isEmpty())
+        f.manager.close()
+    }
+
+    @Test fun `stop can keep publication and reuse it without an explicit input`() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
+        f.stream.confirmation.complete(Unit)
+        f.manager.startGeneration(local, RealtimeContext("first"))
+
+        f.manager.stopGeneration(unpublishStream = false)
+        assertTrue(f.stream.isLocalVideoPublished)
+        f.manager.startGeneration(RealtimeContext("second"))
+
+        assertEquals(listOf("first", "second"), f.stream.startedPrompts)
+        assertTrue(f.stream.republishedAudio.isEmpty())
+        assertEquals(1, f.session.count)
+        f.manager.close()
+    }
+
+    @Test
+    fun `stop cancels a pending start while keeping the room and camera preview`() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val local = f.manager.createLocalCameraStream(format, frontCamera)
+        f.manager.connect(local)
+        val pending = async { f.manager.startGeneration(RealtimeContext("waiting for output")) }
+        runCurrent()
+        assertFalse(pending.isCompleted)
+
+        f.manager.stopGeneration()
+
+        assertTrue(runCatching { pending.await() }.exceptionOrNull() is CancellationException)
+        assertEquals(RealtimeConnectionState.CONNECTED, f.manager.currentState.connectionState)
+        assertSame(local.videoTrack, f.media.currentTrack)
+        assertTrue(f.session.closed.isEmpty())
+        f.stream.confirmation = CompletableDeferred(Unit)
+        f.manager.startGeneration(local, RealtimeContext("next task"))
+        assertEquals(1, f.session.count)
+        f.manager.close()
+    }
+
+    @Test fun `idle room can replace the preview and publish different dimensions`() = runTest {
+        val f = Fixture(StandardTestDispatcher(testScheduler))
+        val local = f.manager.createLocalCameraStream(format, frontCamera, RealtimeMicrophone.SystemDefault)
+        f.stream.confirmation.complete(Unit)
+        f.manager.startGeneration(local, RealtimeContext("portrait"))
+        f.manager.stopGeneration(unpublishStream = false)
+
+        val landscape = RealtimeVideoFormat(1920, 1080, 30)
+        val replacement = f.manager.createLocalCameraStream(landscape, frontCamera)
+        assertEquals(RealtimeConnectionState.CONNECTED, f.manager.currentState.connectionState)
+        assertFalse(f.stream.isLocalVideoPublished)
+        assertSame(replacement.videoTrack, f.media.currentTrack)
+        assertTrue(runCatching { f.manager.startGeneration(local, RealtimeContext("old input")) }.isFailure)
+
+        f.manager.startGeneration(replacement, RealtimeContext("landscape"))
+
+        assertEquals(listOf(false), f.stream.republishedAudio)
+        assertEquals(1920, f.stream.startedFormats.last().width)
+        assertEquals(1080, f.stream.startedFormats.last().height)
+        assertEquals(1, f.session.count)
+        assertTrue(f.session.closed.isEmpty())
+        f.manager.close()
+    }
+
+    @Test
+    fun `same room sends stop for old task and publishes new dimensions before start`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val rtc = RtcManagingStub()
+        val media = MediaStub()
+        val session = SessionStub()
+        val inputSizes = mutableListOf<VideoSize>()
+        val render = object : RenderControlling by RenderController(rtc, renderDispatcher = dispatcher) {
+            override fun registerRemoteTrack(
+                track: RealtimeVideoTrack,
+                resolvedMediaSize: VideoSize,
+                interactionListener: (InteractionFrame) -> Unit,
+            ) {
+                inputSizes += resolvedMediaSize
+            }
+
+            override fun updateRemoteInputSize(track: RealtimeVideoTrack, size: VideoSize) {
+                inputSizes += size
+            }
+        }
+        val stream = StreamController(
+            rtcManager = rtc,
+            qualityController = QualityController(rtc, callbackScope = backgroundScope),
+            roomController = RoomController(rtc, RoomHeartbeat(rtc, sleeper = { awaitCancellation() }, scope = backgroundScope)),
+            remoteStreamListener = render::setRemoteStream,
+            generationScope = backgroundScope,
+            renderDispatcher = dispatcher,
+        )
+        val manager = XmaxRealtimeManager(
+            RealtimeConfiguration(),
+            managerComponents(media, stream, render, session, dispatcher),
+            dispatcher,
+        )
+        val portrait = manager.createLocalCameraStream(format, frontCamera, RealtimeMicrophone.SystemDefault)
+        val first = async { manager.startGeneration(portrait, RealtimeContext("portrait")) }
+        runCurrent()
+        val publisher = RemoteStream("room-1", "bot")
+        val firstSignal = rtc.roomMessages.map { org.json.JSONObject(it) }.single { it.optString("event") == "start" }
+        rtc.emitRemoteVideoPublished("bot", true, roomId = "room-1")
+        val firstFrame = checkNotNull(rtc.captureRemoteVideoFrameListener(publisher))
+        firstFrame(format.width, format.height)
+        first.await()
+
+        manager.stopGeneration()
+        val landscape = manager.createLocalCameraStream(RealtimeVideoFormat(1920, 1080, 30), frontCamera)
+        val second = async { manager.startGeneration(landscape, RealtimeContext("landscape")) }
+        runCurrent()
+        val signals = rtc.roomMessages.map { org.json.JSONObject(it) }.filter { it.optString("event") in setOf("start", "stop") }
+        assertEquals(listOf("start", "stop", "start"), signals.map { it.getString("event") })
+        assertEquals(firstSignal.getString("uid"), signals[1].getString("uid"))
+        assertEquals("[1920,1080]", signals[2].getJSONObject("params").getJSONArray("size").toString())
+        val outgoing = rtc.calls.indexOfLast { it is RtcManagingCall.SendRoomMessage && it.message.contains("landscape") }
+        val published = rtc.calls.lastIndexOf(RtcManagingCall.PublishLocalVideo)
+        assertTrue(published in 0 until outgoing)
+        assertEquals(2, rtc.calls.count { it == RtcManagingCall.PublishLocalVideo })
+        assertEquals(1, rtc.calls.count { it == RtcManagingCall.PublishLocalAudio })
+        assertTrue(rtc.calls.contains(RtcManagingCall.UnpublishLocalAudio))
+        firstFrame(format.width, format.height)
+        runCurrent()
+        assertFalse(second.isCompleted)
+        rtc.emitRemoteVideoFrame(publisher, 1920, 1080)
+        assertSame(first.await().videoTrack, second.await().videoTrack)
+        assertEquals(1, rtc.calls.count { it is RtcManagingCall.JoinRoom })
+        assertFalse(rtc.calls.contains(RtcManagingCall.LeaveRoom))
+        assertEquals(1, session.count)
+        assertEquals(VideoSize(format.width, format.height), inputSizes.first())
+        assertEquals(VideoSize(1920, 1080), inputSizes.last())
+        manager.close()
+    }
+
     @Test fun `disconnect while awaiting SEI releases connection retains preview and permits restart`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val local = f.manager.createLocalCameraStream(format, frontCamera)
@@ -2184,6 +2349,7 @@ private class StreamStub(
     val localPublicationSelections = mutableListOf<Boolean>()
     var networkFinishHandler: (() -> Unit)? = null
     val localAudioSelections = mutableListOf<Boolean>()
+    val republishedAudio = mutableListOf<Boolean>()
     var registeredNetworkQualityListener: RealtimeNetworkQualityListener? = null
     var registeredPerformanceAlarmListener: RealtimePerformanceAlarmListener? = null
     var registeredUplinkStatisticsListener: UplinkVideoStatisticsListener? = null
@@ -2217,8 +2383,13 @@ private class StreamStub(
         ensureActive()
         localPublicationSelections += publishLocalMedia
         localAudioSelections += includeLocalAudio
+        if (publishLocalMedia) super.publishLocalStream(includeLocalAudio)
     }
-    override suspend fun disconnect() = Unit
+    override suspend fun publishLocalStream(includeAudio: Boolean) {
+        super.publishLocalStream(includeAudio)
+        republishedAudio += includeAudio
+    }
+    override suspend fun disconnect() { unpublishLocalStream() }
     override fun pushLocalVideoFrame(frame: VideoFrame) = Unit
     override fun pushLocalAudioFrame(frame: AudioFrame) = Unit
     override suspend fun updateDownlinkVideoResolution(

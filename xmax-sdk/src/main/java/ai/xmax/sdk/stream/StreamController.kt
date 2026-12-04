@@ -332,8 +332,6 @@ internal class StreamController(
                 publishLocalStream(includeLocalAudio)
                 timing?.mark(RealtimeTiming.Stage.PUBLICATION_END)
             }
-
-            qualityController.setUplinkVideoStatisticsEnabled(publishLocalMedia)
         } catch (
             error: Throwable,
         ) {
@@ -363,6 +361,24 @@ internal class StreamController(
         get() = synchronized(stateLock) { state.generationTask != null }
 
     /**
+     * Whether local video is currently published to the RTC room.
+     */
+    private val isLocalVideoPublished: Boolean
+        get() = synchronized(stateLock) { state.localVideoPublished }
+
+    /**
+     * Checks that publication matches the input's audio settings.
+     *
+     * @param includeAudio Whether the active input provides audio.
+     * @return True if the room has the expected local video and audio publication.
+     */
+    override fun hasLocalPublication(
+        includeAudio: Boolean,
+    ): Boolean = synchronized(stateLock) {
+        state.localVideoPublished && state.localAudioPublished == includeAudio
+    }
+
+    /**
      * Submits local video to RTC while generation requests input frames.
      *
      * @param frame The video frame to process, display, or submit.
@@ -370,7 +386,9 @@ internal class StreamController(
     override fun pushLocalVideoFrame(
         frame: VideoFrame,
     ) {
-        if (isRequestingExternalFrames) pushPublishedVideoFrame(frame)
+        if (synchronized(stateLock) { state.generationTask != null && state.localVideoPublished }) {
+            pushPublishedVideoFrame(frame)
+        }
     }
 
     /**
@@ -381,7 +399,7 @@ internal class StreamController(
     fun pushCameraVideoFrame(
         frame: VideoFrame,
     ) {
-        if (synchronized(stateLock) { state.localVideoPublished }) pushPublishedVideoFrame(frame)
+        if (isLocalVideoPublished) pushPublishedVideoFrame(frame)
     }
 
     /**
@@ -937,7 +955,7 @@ internal class StreamController(
      *
      * @param includeAudio Whether to publish local audio.
      */
-    private fun publishLocalStream(
+    override suspend fun publishLocalStream(
         includeAudio: Boolean,
     ) {
         val currentState = synchronized(stateLock) { state.copy() }
@@ -961,20 +979,38 @@ internal class StreamController(
                 rtcManager.publishLocalAudio()
                 synchronized(stateLock) { state.localAudioPublished = true }
             }
+            qualityController.setUplinkVideoStatisticsEnabled(true)
         } catch (
             error: Throwable,
         ) {
             if (publishedVideo) {
-                performCleanup(
-                    "回滚 RTC 本地视频发布失败 " +
-                        "(Failed to Roll Back RTC Local Video Publication)",
-                ) {
-                    rtcManager.unpublishLocalVideo()
-                }
+                cleanupAfterFailure(error, { unpublishLocalStream() })
             }
 
             throw XmaxError.from(error)
         }
+    }
+
+    /**
+     * Unpublishes each local track and records the provider's successful changes.
+     */
+    override suspend fun unpublishLocalStream() {
+        val (audio, video) = synchronized(stateLock) { state.localAudioPublished to state.localVideoPublished }
+        cleanupResources(
+            {
+                if (audio) {
+                    rtcManager.unpublishLocalAudio()
+                    synchronized(stateLock) { state.localAudioPublished = false }
+                }
+            },
+            {
+                if (video) {
+                    rtcManager.unpublishLocalVideo()
+                    synchronized(stateLock) { state.localVideoPublished = false }
+                    qualityController.setUplinkVideoStatisticsEnabled(false)
+                }
+            },
+        )
     }
 
     /**
@@ -984,35 +1020,14 @@ internal class StreamController(
         qualityController.resetQuality()
         qualityController.setUplinkVideoStatisticsEnabled(false)
         stopStreamGeneration("")
-        val previous = synchronized(stateLock) {
-            state.also { state = State() }
-        }
-
-        previous.subscribedRemoteUserIds.sorted().forEach {
+        val subscriptions = synchronized(stateLock) { state.subscribedRemoteUserIds.sorted() }
+        subscriptions.forEach { userId ->
             performCleanup(
                 "取消订阅 RTC 远端视频失败 (Failed to Unsubscribe RTC Remote Video)",
-            ) {
-                rtcManager.subscribeRemoteVideo(
-                    it,
-                    false,
-                )
-            }
+            ) { rtcManager.subscribeRemoteVideo(userId, false) }
         }
-        if (previous.localAudioPublished) {
-            performCleanup(
-                "取消发布 RTC 本地音频失败 (Failed to Unpublish RTC Local Audio)",
-            ) {
-                rtcManager.unpublishLocalAudio()
-            }
-        }
-
-        if (previous.localVideoPublished) {
-            performCleanup(
-                "取消发布 RTC 本地视频失败 (Failed to Unpublish RTC Local Video)",
-            ) {
-                rtcManager.unpublishLocalVideo()
-            }
-        }
+        performCleanup("取消发布 RTC 本地流失败 (Failed to Unpublish RTC Local Stream)") { unpublishLocalStream() }
+        synchronized(stateLock) { state = State() }
     }
 
     /**

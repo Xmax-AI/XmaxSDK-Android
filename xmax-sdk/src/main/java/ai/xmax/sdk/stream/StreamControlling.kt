@@ -202,6 +202,30 @@ internal interface StreamControlling {
     suspend fun disconnect()
 
     /**
+     * Checks whether the joined room has the expected local publication.
+     *
+     * @param includeAudio Whether the active input provides audio.
+     * @return True if video and the expected audio state are published.
+     */
+    fun hasLocalPublication(
+        includeAudio: Boolean,
+    ): Boolean
+
+    /**
+     * Publishes local video and optional audio in the joined room.
+     *
+     * @param includeAudio Whether to publish local audio alongside video.
+     */
+    suspend fun publishLocalStream(
+        includeAudio: Boolean,
+    )
+
+    /**
+     * Unpublishes local audio and video while retaining the RTC room.
+     */
+    suspend fun unpublishLocalStream()
+
+    /**
      * Submits local video to RTC while generation requests input frames.
      *
      * @param frame The video frame to process, display, or submit.

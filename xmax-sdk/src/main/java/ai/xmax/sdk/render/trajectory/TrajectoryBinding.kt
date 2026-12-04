@@ -20,17 +20,22 @@ import android.os.Looper
  * Connects rendering touch input to media interactions.
  *
  * @property interactionListener The interaction frame callback.
- * @property resolvedMediaSize The fixed, resolved local media dimensions for interaction coordinates.
+ * @param resolvedMediaSize The initial local media dimensions for interaction coordinates.
  */
 internal class TrajectoryBinding(
     private val interactionListener: (InteractionFrame) -> Unit,
-    private val resolvedMediaSize: VideoSize,
+    resolvedMediaSize: VideoSize,
 ) {
 
     /**
      * The lock protecting trajectory bindings.
      */
     private val stateLock = Any()
+
+    /**
+     * The current local media dimensions, guarded by [stateLock].
+     */
+    private var resolvedMediaSize = resolvedMediaSize
 
     /**
      * The current interaction overlay.
@@ -52,14 +57,15 @@ internal class TrajectoryBinding(
         view: TrajectoryOverlayView,
         contentMode: VideoContentMode,
     ) {
-        synchronized(stateLock) {
+        val size = synchronized(stateLock) {
             if (overlayView !== view) overlayView?.clearBinding(this)
             overlayView = view
             this.contentMode = contentMode
+            resolvedMediaSize
         }
         view.setBinding(this)
         view.setContentMode(contentMode)
-        view.setResolvedMediaSize(resolvedMediaSize)
+        view.setResolvedMediaSize(size)
     }
 
     /**
@@ -100,6 +106,26 @@ internal class TrajectoryBinding(
             this.contentMode = contentMode
             overlayView
         }?.runOnMain { setContentMode(contentMode) }
+    }
+
+    /**
+     * Updates the media coordinate system, clearing touches mapped to the previous dimensions.
+     *
+     * @param size The resolved dimensions of the newly published input.
+     */
+    fun updateResolvedMediaSize(
+        size: VideoSize,
+    ) {
+        synchronized(stateLock) {
+            if (resolvedMediaSize == size) return
+            resolvedMediaSize = size
+            overlayView
+        }?.runOnMain {
+            val currentSize = synchronized(stateLock) {
+                resolvedMediaSize.takeIf { overlayView === this }
+            }
+            if (currentSize != null) setResolvedMediaSize(currentSize)
+        }
     }
 
     /**

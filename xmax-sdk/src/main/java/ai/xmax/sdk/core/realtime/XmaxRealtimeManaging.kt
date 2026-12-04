@@ -546,8 +546,9 @@ public interface XmaxRealtimeManaging {
     /**
      * Starts generation or updates conditions for the active task.
      *
-     * Requires an open connection. New tasks become GENERATING after result-stream confirmation and
-     * first-frame readiness. Both overloads prefer the latest request: a new call cancels the
+     * Requires an open connection with published input or a server-read video source. New tasks
+     * become GENERATING after result-stream confirmation and first-frame readiness.
+     * Both overloads prefer the latest request: a new call cancels the
      * pending request with CancellationException without reporting a business failure. Disconnect
      * and close cancel pending generation without resuming it after cleanup.
      *
@@ -555,6 +556,7 @@ public interface XmaxRealtimeManaging {
      * conditions thereafter.
      * @param faceRestoration Whether to restore the original face; defaults to false and is sent on every
      * call.
+     * @throws XmaxError With [XmaxErrorCode.OPERATION_NOT_ALLOWED] if local publication has stopped.
      */
     public suspend fun startGeneration(
         context: RealtimeContext?,
@@ -565,7 +567,8 @@ public interface XmaxRealtimeManaging {
      * Connects the current local stream if needed and starts generation.
      *
      * Local video file playback continues during connection and generation. An existing connection
-     * is reused. Bind the returned remote stream to a realtime video view to display results.
+     * is reused. When the connection is idle, the SDK configures and publishes the selected local input
+     * as needed before requesting generation. Bind the returned remote stream to display results.
      * Pending requests follow the same latest-request cancellation rules as the conditions-only
      * overload.
      *
@@ -581,6 +584,20 @@ public interface XmaxRealtimeManaging {
         context: RealtimeContext?,
         faceRestoration: Boolean = false,
     ): RealtimeMediaStream
+
+    /**
+     * Stops the current or pending generation while retaining the connection and local preview.
+     *
+     * To resume after unpublishing, pass the current local stream to [startGeneration]. While connected
+     * without a task, your app may create a new local stream to replace the preview and use it to start
+     * another generation in the same room.
+     *
+     * @param unpublishStream Whether to stop publishing local audio and video; defaults to true.
+     * @throws XmaxError If generation cleanup or local unpublication fails.
+     */
+    public suspend fun stopGeneration(
+        unpublishStream: Boolean = true,
+    )
 
     /**
      * Closes the realtime lifecycle and releases the connection, local media, and RTC engine.

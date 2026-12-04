@@ -73,6 +73,17 @@ internal interface RenderControlling {
     )
 
     /**
+     * Updates the input dimensions used to map touch coordinates on the current result track.
+     *
+     * @param track The remote video track bound to the existing room.
+     * @param size The resolved dimensions of the newly selected local input.
+     */
+    fun updateRemoteInputSize(
+        track: RealtimeVideoTrack,
+        size: VideoSize,
+    ) = Unit
+
+    /**
      * Waits for the first remote frame ready for display.
      *
      * An expired stream or timeout ends the wait with an error.

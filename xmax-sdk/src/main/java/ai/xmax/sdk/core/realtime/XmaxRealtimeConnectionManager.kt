@@ -24,6 +24,7 @@ import ai.xmax.sdk.stream.quality.QualityVideoFormat
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -69,6 +70,16 @@ internal class XmaxRealtimeConnectionManager(
      * Whether this connection owns an acquired engine, guarded by [operationMutex].
      */
     private var rtcActive = false
+
+    /**
+     * Whether the current RTC engine accepts externally captured video.
+     */
+    private var externalVideoConfigured = false
+
+    /**
+     * Whether the current RTC engine has an external audio source.
+     */
+    private var externalAudioConfigured = false
 
     /**
      * The active server session.
@@ -146,6 +157,9 @@ internal class XmaxRealtimeConnectionManager(
             target.height,
         )
         updateRemoteVideoFormat(baseline)
+        synchronized(stateLock) { activeRemoteTrack }?.let { track ->
+            renderController.updateRemoteInputSize(track, VideoSize(baseline.width, baseline.height))
+        }
         return target
     }
 
@@ -297,6 +311,56 @@ internal class XmaxRealtimeConnectionManager(
     }
 
     /**
+     * Unpublishes local media while retaining the joined room.
+     */
+    suspend fun unpublishLocalStream() = operationMutex.withLock {
+        streamController.unpublishLocalStream()
+    }
+
+    /**
+     * Configures and publishes the active input under the existing RTC connection.
+     *
+     * @param format The active input's dimensions, frame rate, and encoding settings.
+     * @param includeAudio Whether the active input provides audio.
+     * @param configuration The model and adaptive quality settings.
+     * @param beforePublish Prepares the local source after unpublishing and before publishing again.
+     * @return The downlink format to request for the next generation task.
+     */
+    suspend fun republishLocalStream(
+        format: RealtimeVideoFormat,
+        includeAudio: Boolean,
+        configuration: RealtimeConfiguration,
+        beforePublish: suspend () -> Unit,
+    ): RealtimeVideoFormat = operationMutex.withLock {
+        check(currentSessionId.isNotEmpty()) { "RTC room is not connected" }
+        streamController.unpublishLocalStream()
+
+        prepareExternalSources(includeAudio)
+        val target = prepareQuality(format, configuration)
+        try {
+            beforePublish()
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            val timing = context[RealtimeTiming.Attempt]
+            timing?.mark(RealtimeTiming.Stage.PUBLICATION_START)
+            streamController.publishLocalStream(includeAudio)
+            timing?.mark(RealtimeTiming.Stage.PUBLICATION_END)
+        } catch (error: Throwable) {
+            cleanupAfterFailure(
+                error,
+                { streamController.unpublishLocalStream() },
+            )
+            throw error
+        }
+
+        synchronized(stateLock) {
+            inputFormat = format
+            inputHasAudio = includeAudio
+        }
+        target
+    }
+
+    /**
      * The connected session identifier; empty before connection completes or after disconnection.
      */
     val currentSessionId: String
@@ -393,10 +457,7 @@ internal class XmaxRealtimeConnectionManager(
                 connection.room.appId,
             )
             rtcActive = true
-            if (publishLocalMedia) {
-                rtcManager.useExternalVideoSource()
-                if (includeLocalAudio) rtcManager.startExternalAudioSource()
-            }
+            if (publishLocalMedia) prepareExternalSources(includeLocalAudio)
 
             beforeJoin(connection)
             ensureCurrent(isCurrent)
@@ -471,6 +532,24 @@ internal class XmaxRealtimeConnectionManager(
                 { session?.id?.let { closeSessionBestEffort(it) } },
             )
             throw XmaxError.from(error)
+        }
+    }
+
+    /**
+     * Configures external media sources once per RTC engine lease.
+     *
+     * @param includeAudio Whether to prepare the source for publishing PCM.
+     */
+    private fun prepareExternalSources(
+        includeAudio: Boolean,
+    ) {
+        if (!externalVideoConfigured) {
+            rtcManager.useExternalVideoSource()
+            externalVideoConfigured = true
+        }
+        if (includeAudio && !externalAudioConfigured) {
+            rtcManager.startExternalAudioSource()
+            externalAudioConfigured = true
         }
     }
 
@@ -558,6 +637,8 @@ internal class XmaxRealtimeConnectionManager(
         if (!rtcActive) return
 
         rtcActive = false
+        externalVideoConfigured = false
+        externalAudioConfigured = false
         rtcManager.destroy()
     }
 

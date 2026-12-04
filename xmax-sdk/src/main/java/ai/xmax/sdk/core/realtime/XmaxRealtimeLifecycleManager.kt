@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
  * @property hasLocalMedia The function checking whether local media is still available.
  * @property errorManager The manager recording errors without owning media or connection resources.
  * @property onStateChanged Receives lifecycle states after they are committed.
+ * @property unpublishLocalStream Releases local publication while keeping the connection open.
  * @property cleanup The suspending cleanup operation for a termination scope.
  */
 internal class XmaxRealtimeLifecycleManager(
@@ -50,6 +51,7 @@ internal class XmaxRealtimeLifecycleManager(
     private val hasLocalMedia: () -> Boolean = { false },
     private val errorManager: XmaxRealtimeErrorManager = XmaxRealtimeErrorManager(dispatcher),
     private val onStateChanged: (RealtimeState) -> Unit = {},
+    private val unpublishLocalStream: suspend () -> Unit = {},
     private val cleanup: suspend (TerminationScope) -> Unit,
 ) {
 
@@ -635,6 +637,31 @@ internal class XmaxRealtimeLifecycleManager(
     }
 
     /**
+     * Stops an active or pending generation and optionally releases its local publication.
+     *
+     * @param unpublishStream Whether to stop publishing local audio and video.
+     */
+    suspend fun stopGeneration(
+        unpublishStream: Boolean,
+    ) {
+        val (request, pending) = synchronized(lock) {
+            if (generation == null && termination == null &&
+                state.connectionState != RealtimeConnectionState.CONNECTED &&
+                state.connectionState != RealtimeConnectionState.GENERATING
+            ) return
+
+            val request = generation
+            requestTermination(TerminationScope.GENERATION, unpublishStream = unpublishStream)
+            request to checkNotNull(termination)
+        }
+        withContext(NonCancellable) {
+            pending.task.await()
+            request?.finished?.await()
+        }
+        pending.generationCleanupFailure?.let { throw XmaxError.from(it) }
+    }
+
+    /**
      * Do not repeat idle cleanup, but still cancel an operation whose connection state has not been
      * committed.
      *
@@ -695,6 +722,7 @@ internal class XmaxRealtimeLifecycleManager(
      * @param error The operation failure or SDK error.
      * @param reason The reason for the state transition or failure.
      * @param origin The operation requesting termination, or null for an external request.
+     * @param unpublishStream Whether generation-only cleanup also releases local publication.
      * @return An awaitable result completed when cleanup finishes.
      */
     private fun requestTermination(
@@ -702,6 +730,7 @@ internal class XmaxRealtimeLifecycleManager(
         error: XmaxError? = null,
         reason: RealtimeReason = error?.let(RealtimeReason::Failure) ?: RealtimeReason.Normal,
         origin: Operation? = null,
+        unpublishStream: Boolean = false,
     ): Deferred<Unit> {
         // Explicit termination and background failures also cancel the latest request waiting for a previous request's cleanup.
         // Rollback of an old operation must not cancel its replacement.
@@ -713,6 +742,7 @@ internal class XmaxRealtimeLifecycleManager(
         val existing = termination
         val pending = existing ?: Termination(target).also { termination = it }
         if (target > pending.target) pending.target = target
+        if (unpublishStream) pending.unpublishStream = true
         if (pending.error == null) pending.error = error
         if (reason is RealtimeReason.Failure || pending.reason == RealtimeReason.Normal) {
             pending.reason = reason
@@ -721,7 +751,7 @@ internal class XmaxRealtimeLifecycleManager(
             pending.task = scope.async(start = CoroutineStart.LAZY) {
                 effects.withLock {
                     while (true) {
-                        val requested = synchronized(lock) { pending.target }
+                        val (requested, unpublish) = synchronized(lock) { pending.target to pending.unpublishStream }
 
                         try {
                             cleanup(requested)
@@ -736,15 +766,24 @@ internal class XmaxRealtimeLifecycleManager(
                                 },
                             )
                             pending.error?.let { if (it !== cleanupError) it.addSuppressed(cleanupError) }
+                            if (requested == TerminationScope.GENERATION) pending.recordGenerationCleanupFailure(cleanupError)
+                        }
+
+                        if (requested == TerminationScope.GENERATION && unpublish) {
+                            runCatching { unpublishLocalStream() }.exceptionOrNull()?.let(pending::recordGenerationCleanupFailure)
                         }
 
                         var stateNotification: RealtimeState? = null
                         val done = synchronized(lock) {
-                            if (pending.target != requested) false else {
+                            if (pending.target != requested ||
+                                (requested == TerminationScope.GENERATION && pending.unpublishStream != unpublish)
+                            ) false else {
                                 val finalState = RealtimeState(
                                     connectionState = when {
                                         requested == TerminationScope.ALL -> RealtimeConnectionState.IDLE
-                                        requested == TerminationScope.GENERATION -> RealtimeConnectionState.CONNECTED
+                                        requested == TerminationScope.GENERATION &&
+                                            state.connectionState in setOf(RealtimeConnectionState.CONNECTED, RealtimeConnectionState.GENERATING) ->
+                                            RealtimeConnectionState.CONNECTED
                                         hasLocalMedia() -> RealtimeConnectionState.READY
                                         else -> RealtimeConnectionState.IDLE
                                     },
@@ -929,5 +968,28 @@ internal class XmaxRealtimeLifecycleManager(
          * The reason the connection ended.
          */
         var reason: RealtimeReason = RealtimeReason.Normal
+
+        /**
+         * Whether generation-only cleanup must unpublish local media.
+         */
+        var unpublishStream = false
+
+        /**
+         * The first failure returned to callers that requested a generation stop.
+         */
+        var generationCleanupFailure: Throwable? = null
+            private set
+
+        /**
+         * Retains the first failure while recording any later cleanup failures.
+         *
+         * @param failure The failed step's cause.
+         */
+        fun recordGenerationCleanupFailure(
+            failure: Throwable,
+        ) {
+            val first = generationCleanupFailure
+            if (first == null) generationCleanupFailure = failure else if (first !== failure) first.addSuppressed(failure)
+        }
     }
 }

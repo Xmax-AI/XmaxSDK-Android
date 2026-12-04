@@ -86,6 +86,12 @@ internal object XmaxRealtimeFactory {
                     state.sessionId?.let(connectionManager::startHeartbeat)
                 }
             },
+            unpublishLocalStream = {
+                cleanupResources(
+                    { connectionManager.unpublishLocalStream() },
+                    { mediaController.stopMicrophoneCapture() },
+                )
+            },
             cleanup = { target ->
                 errorManager.invalidatePendingFailures(target)
                 try {
