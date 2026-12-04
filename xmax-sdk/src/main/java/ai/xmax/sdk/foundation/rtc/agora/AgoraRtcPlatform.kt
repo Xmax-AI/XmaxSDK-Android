@@ -49,6 +49,7 @@ import io.agora.rtc2.audio.AudioTrackConfig
 import io.agora.rtc2.video.AgoraMetadata
 import io.agora.rtc2.video.IVideoFrameObserver
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
@@ -307,15 +308,25 @@ private class AgoraRtcPlatform(
                             frame: io.agora.base.VideoFrame,
                         ): Boolean {
                             val room = activeRoom.get()?.takeIf { !it.closed && it.roomId == channel } ?: return true
-                            val (sink, renderClockOffsetUs) = room.frameSinks[uid] ?: return true
+                            val registration = room.frameSinks[uid] ?: return true
+                            val sink = registration.sink
 
                             try {
-                                val remoteFrame = AgoraRemoteVideoFrame(frame, renderClockOffsetUs)
+                                val remoteFrame = AgoraRemoteVideoFrame(
+                                    frame,
+                                    registration.renderClockOffsetUs,
+                                )
                                 sink.onFrame(remoteFrame)
-                                if (room.canConfirmFirstFrame(remoteFrame)) {
+                                if (registration.firstFrameReported.get()) return true
+
+                                val width = remoteFrame.displayWidth
+                                val height = remoteFrame.displayHeight
+                                if (width <= 0 || height <= 0 || !room.canConfirmFirstFrame(remoteFrame)) return true
+
+                                if (registration.firstFrameReported.compareAndSet(false, true)) {
                                     sink.onFirstFrame(
-                                        remoteFrame.displayWidth,
-                                        remoteFrame.displayHeight,
+                                        width,
+                                        height,
                                     )
                                 }
                             } catch (
@@ -491,6 +502,23 @@ private class AgoraRtcPlatform(
     ): RtcRoom = AgoraRoom(roomId)
 
     /**
+     * The frame receiver and first-frame state for one listener registration.
+     *
+     * @property sink The listener receiving decoded video frames.
+     * @property renderClockOffsetUs The offset from native video time to the render clock, in microseconds.
+     */
+    private class RemoteVideoRegistration(
+        val sink: RtcRemoteVideoSink,
+        val renderClockOffsetUs: Long,
+    ) {
+
+        /**
+         * Whether this registration has already reported a valid first frame.
+         */
+        val firstFrameReported = AtomicBoolean(false)
+    }
+
+    /**
      * The sending sequence for one generation task.
      *
      * @property id The task ID sent to the generation service.
@@ -520,7 +548,7 @@ private class AgoraRtcPlatform(
         /**
          * Remote frame receivers and their fixed clock offsets, keyed by native UID.
          */
-        val frameSinks = ConcurrentHashMap<Int, Pair<RtcRemoteVideoSink, Long>>()
+        val frameSinks = ConcurrentHashMap<Int, RemoteVideoRegistration>()
 
         /**
          * Remote PCM receivers keyed by native UID.
@@ -1212,7 +1240,10 @@ private class AgoraRtcPlatform(
                         val renderTimeUs = System.currentTimeMillis() * 1_000L
                         val afterNs = System.nanoTime()
                         val nativeTimeUs = (beforeNs + (afterNs - beforeNs) / 2) / 1_000L
-                        frameSinks[remoteUid] = listener to (renderTimeUs - nativeTimeUs)
+                        frameSinks[remoteUid] = RemoteVideoRegistration(
+                            listener,
+                            renderTimeUs - nativeTimeUs,
+                        )
                     }
                     return 0
                 }
