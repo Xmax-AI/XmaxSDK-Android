@@ -13,7 +13,6 @@ package ai.xmax.sdk.media
 import ai.xmax.sdk.cleanupResources
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeCamera
-import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMediaStream
@@ -219,7 +218,6 @@ internal class MediaController(
      * @param camera The initial camera selection, or null to prefer the front-facing camera.
      * @param microphone The microphone selection for connection.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format.
      * @param mirror The mirror override for the oriented output.
      * @param warmupMs The publication warmup in milliseconds.
      */
@@ -228,7 +226,6 @@ internal class MediaController(
         camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat?,
         mirror: Boolean?,
         warmupMs: Long,
     ): RealtimeMediaStream = createSource(LocalMediaKind.CAMERA) {
@@ -237,7 +234,6 @@ internal class MediaController(
             camera,
             microphone,
             rotation,
-            captureFormat,
             mirror,
             warmupMs,
         )
@@ -380,8 +376,8 @@ internal class MediaController(
      * Creates a looping audio and video stream from a local video URI.
      *
      * Your app must hold read permission. The stream retains the video's display aspect ratio and
-     * uses the model's default frame rate. Dimensions respect model pixel-area limits and
-     * four-pixel alignment; the generation canvas is resolved separately.
+     * preserves playback timing, sampling frames up to 30 fps. Dimensions respect model pixel-area
+     * limits and four-pixel alignment. The generation canvas is resolved separately.
      *
      * @param uri A media URI your app can read.
      */

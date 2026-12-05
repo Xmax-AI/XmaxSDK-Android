@@ -89,8 +89,8 @@ internal class NetworkVideoController(
         onFinish: (() -> Unit)?,
     ): RealtimeMediaStream = withContext(Dispatchers.Main.immediate) {
         check(currentTrack == null)
+        videoFormat.validateForGeneration()
         val path = validateNetworkVideoUrl(uri.toString())
-        videoFormat.validate()
         val size = mediaService.resolveMediaSize(
             VideoSize(
                 videoFormat.width,

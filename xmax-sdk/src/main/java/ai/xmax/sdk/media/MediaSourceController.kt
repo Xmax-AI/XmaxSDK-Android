@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.media
 
+import ai.xmax.sdk.MAX_GENERATION_INPUT_FPS
 import ai.xmax.sdk.VideoSize
 import ai.xmax.sdk.cleanupAfterFailure
 import ai.xmax.sdk.RealtimeVideoFormat
@@ -236,7 +237,7 @@ internal class MediaSourceController(
         return RealtimeVideoFormat(
             resolvedMediaSize.width,
             resolvedMediaSize.height,
-            mediaService.model.defaultFrameRate,
+            MAX_GENERATION_INPUT_FPS,
         )
     }
 

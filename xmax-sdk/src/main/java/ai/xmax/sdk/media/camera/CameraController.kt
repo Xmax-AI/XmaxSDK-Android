@@ -14,7 +14,6 @@ import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraDevice
 import ai.xmax.sdk.MediaServicing
 import ai.xmax.sdk.RealtimeCamera
-import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraPreviewReadyListener
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeMediaSource
@@ -94,11 +93,6 @@ internal class CameraController(
     @Volatile private var cameraRotation = RealtimeCameraRotation.ROTATION_0
 
     /**
-     * The preferred input format retained while the camera stream is active.
-     */
-    private var captureFormat: RealtimeCameraCaptureFormat? = null
-
-    /**
      * The mirror override retained while the camera stream is active.
      */
     private var mirror: Boolean? = null
@@ -132,7 +126,6 @@ internal class CameraController(
      * @param selection The initial camera selection, or null to prefer the front-facing camera.
      * @param microphone The microphone selection for the connection.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format.
      * @param mirror The mirror override for the oriented output.
      * @param warmupMs The publication warmup in milliseconds.
      */
@@ -141,12 +134,10 @@ internal class CameraController(
         selection: RealtimeCamera?,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-        captureFormat: RealtimeCameraCaptureFormat? = null,
         mirror: Boolean? = null,
         warmupMs: Long = 0L,
     ): RealtimeMediaStream {
         check(currentTrack == null)
-        captureFormat?.validate()
         if (warmupMs < 0L) {
             throw XmaxError(
                 code = XmaxErrorCode.INVALID_CONFIGURATION,
@@ -190,7 +181,6 @@ internal class CameraController(
                     selection,
                     framePreview,
                     rotation,
-                    captureFormat,
                     mirror,
                 ),
             )
@@ -204,7 +194,6 @@ internal class CameraController(
 
             microphoneSelection = microphone
             cameraRotation = rotation
-            this.captureFormat = captureFormat
             this.mirror = mirror
             this.warmupMs = warmupMs
             currentTrack = track
@@ -323,7 +312,6 @@ internal class CameraController(
         preview = null
         microphoneSelection = RealtimeMicrophone.Disabled
         cameraRotation = RealtimeCameraRotation.ROTATION_0
-        captureFormat = null
         mirror = null
         warmupMs = 0L
 
@@ -395,7 +383,6 @@ internal class CameraController(
      * @param selection The camera selection, or null to prefer the front-facing camera.
      * @param framePreview The bound preview receiving the same oriented frames as RTC.
      * @param rotation The correction to apply when capture starts.
-     * @param captureFormat The preferred camera input format.
      * @param mirror The mirror override for the oriented output.
      * @return The camera opened for the selection.
      */
@@ -404,7 +391,6 @@ internal class CameraController(
         selection: RealtimeCamera?,
         framePreview: LocalVideoFramePreview,
         rotation: RealtimeCameraRotation = cameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat? = this.captureFormat,
         mirror: Boolean? = this.mirror,
     ): CameraDevice {
         val revision = captureRevision.incrementAndGet()
@@ -413,7 +399,6 @@ internal class CameraController(
             format = format,
             selection = selection,
             rotation = rotation,
-            captureFormat = captureFormat,
             mirror = mirror,
             onFrame = { frame ->
                 if (captureRevision.get() == revision) {
@@ -442,7 +427,7 @@ internal class CameraController(
     private fun resolveVideoFormat(
         videoFormat: RealtimeVideoFormat,
     ): RealtimeVideoFormat {
-        videoFormat.validate()
+        videoFormat.validateForGeneration()
         val size = mediaService.resolveMediaSize(
             VideoSize(
                 videoFormat.width,

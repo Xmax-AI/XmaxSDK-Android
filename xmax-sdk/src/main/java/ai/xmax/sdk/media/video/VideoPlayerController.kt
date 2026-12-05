@@ -283,12 +283,14 @@ internal class VideoPlayerController(
         configuration: PlaybackConfiguration,
         timeline: MediaPlaybackTimeline,
     ) {
+        val sampler = VideoFrameSampler(configuration.videoFormat.fps)
         var loopIndex = 0
         while (true) {
             coroutineContext.ensureActive()
             if (!decodeVideoCycle(
                 configuration,
                 timeline,
+                sampler,
                 loopIndex,
             )) {
                 throw mediaError("The media file produced no video frames")
@@ -309,18 +311,20 @@ internal class VideoPlayerController(
      *
      * @param configuration The local media decoding and playback configuration.
      * @param timeline The shared timeline scheduling audio and video output.
+     * @param sampler The frame sampler shared across video loops.
      * @param loopIndex The zero-based playback loop number.
-     * @return True if this loop output any video frames.
+     * @return True if the decoder produced any frames in time for playback during this loop.
      */
     private suspend fun decodeVideoCycle(
         configuration: PlaybackConfiguration,
         timeline: MediaPlaybackTimeline,
+        sampler: VideoFrameSampler,
         loopIndex: Int,
     ): Boolean {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         var decodingFailure: Throwable? = null
-        var yieldedFrame = false
+        var hasTimelyFrame = false
 
         try {
             extractor.setDataSource(
@@ -354,13 +358,11 @@ internal class VideoPlayerController(
             codec.start()
 
             val firstPresentationTimeUs = extractor.sampleTime.coerceAtLeast(0L)
-            val frameIntervalUs = MICROSECONDS_PER_SECOND / configuration.videoFormat.fps
-            val frameIntervalNanoseconds = frameIntervalUs * NANOSECONDS_PER_MICROSECOND
+            val cycleEnd = timeline.target(loopIndex + 1, 0L)
             val bufferInfo = MediaCodec.BufferInfo()
             val pendingFrames = ArrayDeque<ScheduledVideoFrame>(VIDEO_DECODE_BUFFER_SIZE)
             var inputEnded = false
             var outputEnded = false
-            var lastYieldedTimeUs = Long.MIN_VALUE
 
             while (!outputEnded) {
                 coroutineContext.ensureActive()
@@ -403,22 +405,23 @@ internal class VideoPlayerController(
                     MediaCodec.INFO_TRY_AGAIN_LATER,
                     -> Unit
                     else -> if (outputIndex >= 0) {
-                        var frame: VideoFrame? = null
                         val relativeTimeUs = (
                             bufferInfo.presentationTimeUs - firstPresentationTimeUs
                             ).coerceAtLeast(0L)
-                        val hasFrameIntervalElapsed = lastYieldedTimeUs == Long.MIN_VALUE ||
-                            relativeTimeUs - lastYieldedTimeUs >= frameIntervalUs * 3 / 4
-                        val target = timeline.target(
+                        val sourceTarget = timeline.target(
                             loopIndex,
                             relativeTimeUs,
                         )
-                        val isOnTime = SystemClock.elapsedRealtimeNanos() - target <=
-                            frameIntervalNanoseconds
-                        if (bufferInfo.size > 0 && hasFrameIntervalElapsed && isOnTime) {
+                        val isOnTime = SystemClock.elapsedRealtimeNanos() - sourceTarget <=
+                            sampler.frameIntervalNanoseconds
+                        val target = if (bufferInfo.size > 0 && isOnTime) {
+                            hasTimelyFrame = true
+                            sampler.schedule(sourceTarget, cycleEnd)
+                        } else null
+                        val scheduledFrame = if (target != null) {
                             val image = codec.getOutputImage(outputIndex)
                                 ?: throw mediaError("The video decoder did not provide a YUV image")
-                            frame = try {
+                            val frame = try {
                                 Yuv420VideoFrameConverter.convert(
                                     image = image,
                                     outputWidth = configuration.videoFormat.width,
@@ -429,22 +432,16 @@ internal class VideoPlayerController(
                             } finally {
                                 image.close()
                             }
-                            lastYieldedTimeUs = relativeTimeUs
-                            yieldedFrame = true
-                        }
+                            ScheduledVideoFrame(frame, target)
+                        } else null
 
                         outputEnded = bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                         codec.releaseOutputBuffer(
                             outputIndex,
                             false,
                         )
-                        if (frame != null) {
-                            pendingFrames.addLast(
-                                ScheduledVideoFrame(
-                                    frame,
-                                    target,
-                                ),
-                            )
+                        if (scheduledFrame != null) {
+                            pendingFrames.addLast(scheduledFrame)
                             if (pendingFrames.size >= VIDEO_DECODE_BUFFER_SIZE) {
                                 emitVideoFrame(pendingFrames.removeFirst())
                             }
@@ -457,7 +454,7 @@ internal class VideoPlayerController(
                 emitVideoFrame(pendingFrames.removeFirst())
             }
 
-            return yieldedFrame
+            return hasTimelyFrame
         } catch (
             error: Throwable,
         ) {

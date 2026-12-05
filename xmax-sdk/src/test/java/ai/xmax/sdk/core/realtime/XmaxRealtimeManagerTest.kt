@@ -2348,7 +2348,6 @@ private class MediaStub : MediaControlling {
         camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat?,
         mirror: Boolean?,
         warmupMs: Long,
     ): RealtimeMediaStream {

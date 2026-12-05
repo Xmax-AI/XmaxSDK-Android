@@ -55,8 +55,8 @@ public interface XmaxRealtimeManaging {
     /**
      * Updates a ready, disconnected camera format while preserving stream and view bindings.
      *
-     * @param videoFormat New dimensions, capture frame rate, and encoding settings; dimensions must match a
-     * supported model format.
+     * @param videoFormat New dimensions, frame rate, and encoding settings. Dimensions must match a
+     * supported model format and the frame rate must be in `1..30` fps.
      * @throws XmaxError If state, format, operation conflicts, or capture configuration prevent the update.
      */
     public suspend fun updateCameraFormat(
@@ -273,7 +273,6 @@ public interface XmaxRealtimeManaging {
      * @param camera The camera position or identifier from [MediaDevices.listCameraDevices]. Omit to prefer a front camera.
      * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format before rotation and resizing.
      * @param mirror The horizontal mirror override. Omit to mirror front-facing cameras automatically.
      * @param warmupMs Warmup before publication in milliseconds. Defaults to zero and must be nonnegative.
      * @return The stream containing the local camera track.
@@ -284,7 +283,6 @@ public interface XmaxRealtimeManaging {
         camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-        captureFormat: RealtimeCameraCaptureFormat? = null,
         mirror: Boolean? = null,
         warmupMs: Long = 0L,
     ): RealtimeMediaStream = createLocalCameraStream(
@@ -292,7 +290,6 @@ public interface XmaxRealtimeManaging {
         camera = camera,
         microphone = microphone,
         rotation = rotation,
-        captureFormat = captureFormat,
         mirror = mirror,
         warmupMs = warmupMs,
     )
@@ -322,13 +319,13 @@ public interface XmaxRealtimeManaging {
      * Enabled microphones require recording permission and capture audio only while connected.
      * An explicitly selected microphone is verified when recording starts.
      * Omitting the camera prefers a front-facing camera and falls back to another compatible input.
+     * The SDK selects a supported capture mode based on the requested output format.
      * Publication warmup overlaps session setup and RTC room entry.
      *
-     * @param videoFormat The model-supported output format, defaulting to the model's camera format.
+     * @param videoFormat The model-supported output format with a frame rate in `1..30` fps. Defaults to the model's camera format.
      * @param camera The camera position or identifier from [MediaDevices.listCameraDevices], or null for automatic selection.
      * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format before rotation and resizing.
      * @param mirror The horizontal mirror override. Omit to mirror front-facing cameras automatically.
      * @param warmupMs Warmup before publication in milliseconds. Defaults to zero and must be nonnegative.
      * @return The stream containing the local camera track.
@@ -339,7 +336,6 @@ public interface XmaxRealtimeManaging {
         camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
-        captureFormat: RealtimeCameraCaptureFormat? = null,
         mirror: Boolean? = null,
         warmupMs: Long = 0L,
     ): RealtimeMediaStream
@@ -404,8 +400,8 @@ public interface XmaxRealtimeManaging {
      * Creates a looping audio and video stream from a local video URI.
      *
      * Your app must hold read permission. The stream retains the video's display aspect ratio and
-     * uses the model's default frame rate. Dimensions respect model pixel-area limits and
-     * four-pixel alignment; the generation canvas is resolved separately.
+     * playback timing, sampling frames up to 30 fps. Dimensions respect model pixel-area limits and
+     * four-pixel alignment. The generation canvas is resolved separately.
      *
      * @param uri A media URI your app can read.
      * @return A media stream containing the local file video track.
@@ -424,7 +420,7 @@ public interface XmaxRealtimeManaging {
      * [close] releases the source.
      *
      * @param uri A media URI your app can read.
-     * @param videoFormat Video dimensions, frame rate, and uplink encoding options.
+     * @param videoFormat Video dimensions, frame rate in `1..30` fps, and uplink encoding options.
      * @param sampleMethod The server video sampling method; defaults to `RealtimeVideoSampleMethod.TIME`.
      * @param onFinish The completion callback for the network video task, or null to omit it.
      * @return A media stream containing the local preview video track.
@@ -446,8 +442,8 @@ public interface XmaxRealtimeManaging {
      * 48 kHz mono, 10 ms packets. Stop and replacement invalidate old sinks before releasing bindings.
      *
      * @param source The external media source whose lifecycle your app owns.
-     * @param videoFormat Desired processed dimensions, frame rate, and uplink encoding settings;
-     * null uses the source format. Submitted pixels always match the original source dimensions.
+     * @param videoFormat Desired processed dimensions, frame rate in `1..30` fps, and uplink encoding settings.
+     * Omit to use the source format. Submitted pixels always match the original source dimensions.
      * @return A local stream for SDK preview and generation.
      */
     public suspend fun createExternalVideoStream(

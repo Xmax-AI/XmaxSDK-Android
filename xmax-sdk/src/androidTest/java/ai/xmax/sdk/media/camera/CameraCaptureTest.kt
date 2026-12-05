@@ -14,7 +14,6 @@ import ai.xmax.sdk.AudioFrame
 import ai.xmax.sdk.CameraPosition
 import ai.xmax.sdk.MediaDevices
 import ai.xmax.sdk.RealtimeCamera
-import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeConfiguration
 import ai.xmax.sdk.RealtimeConnectionState
@@ -129,7 +128,6 @@ class CameraCaptureTest {
                 selection = RealtimeCamera.Device(front.id),
                 microphone = RealtimeMicrophone.SystemDefault,
                 rotation = RealtimeCameraRotation.ROTATION_0,
-                captureFormat = RealtimeCameraCaptureFormat(640, 480),
                 mirror = false,
             )
             assertEquals(front.id, stream.videoTrack?.cameraDevice?.id)

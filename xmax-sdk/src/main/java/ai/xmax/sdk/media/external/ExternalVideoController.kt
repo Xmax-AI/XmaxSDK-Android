@@ -85,12 +85,11 @@ internal class ExternalVideoController(
         videoFormat: RealtimeVideoFormat? = null,
     ): RealtimeMediaStream = withContext(Dispatchers.Main.immediate) {
         check(this@ExternalVideoController.source == null)
-        val original = source.videoFormat.also(RealtimeVideoFormat::validate)
+        val original = source.videoFormat.also(RealtimeVideoFormat::validateForGeneration)
         require(original.width.toLong() * original.height <= Int.MAX_VALUE / 4) {
             "External RGBA source dimensions exceed byte-array capacity"
         }
-        val requested = videoFormat ?: original
-        requested.validate()
+        val requested = videoFormat?.also(RealtimeVideoFormat::validateForGeneration) ?: original
         val size = mediaService.resolveMediaSize(
             VideoSize(
                 requested.width,

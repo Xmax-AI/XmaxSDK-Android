@@ -57,8 +57,8 @@ internal class VideoController(
      * Creates a looping audio and video stream from a local video URI.
      *
      * Your app must hold read permission. The stream retains the video's display aspect ratio and
-     * uses the model's default frame rate. Dimensions respect model pixel-area limits and
-     * four-pixel alignment; the generation canvas is resolved separately.
+     * preserves playback timing, sampling frames up to 30 fps. Dimensions respect model pixel-area
+     * limits and four-pixel alignment. The generation canvas is resolved separately.
      *
      * @param uri A media URI your app can read.
      */

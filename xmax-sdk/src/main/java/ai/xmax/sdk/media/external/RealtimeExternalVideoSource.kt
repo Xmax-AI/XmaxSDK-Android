@@ -25,8 +25,8 @@ import android.widget.FrameLayout
 public interface RealtimeExternalVideoSource {
 
     /**
-     * The original, orientation-corrected frame dimensions and capture rate, fixed until [stop].
-     * Submitted pixels must match these dimensions; the SDK resizes output into the model's area limits
+     * The orientation-corrected frame dimensions and submitted frame rate in `1..30` fps, fixed until [stop].
+     * Submitted pixels must match these dimensions. The SDK resizes output into the model's area limits
      * with four-pixel alignment, enlarging small frames when necessary.
      */
     public val videoFormat: RealtimeVideoFormat

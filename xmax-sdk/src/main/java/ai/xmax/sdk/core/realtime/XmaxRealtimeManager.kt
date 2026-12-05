@@ -413,7 +413,6 @@ internal class XmaxRealtimeManager(
      * @param camera The initial camera selection, or null for automatic selection.
      * @param microphone The microphone selection for connection.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format.
      * @param mirror The mirror override for the oriented output.
      * @param warmupMs The publication warmup in milliseconds.
      */
@@ -422,7 +421,6 @@ internal class XmaxRealtimeManager(
         camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
         rotation: RealtimeCameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat?,
         mirror: Boolean?,
         warmupMs: Long,
     ): RealtimeMediaStream = mediaOperation(
@@ -434,7 +432,6 @@ internal class XmaxRealtimeManager(
             camera,
             microphone,
             rotation,
-            captureFormat,
             mirror,
             warmupMs,
         )
@@ -544,7 +541,7 @@ internal class XmaxRealtimeManager(
     /**
      * Creates a looping audio and video stream from a local video URI.
      *
-     * The stream retains the video's display aspect ratio and uses the model's default frame rate.
+     * The stream retains the video's display aspect ratio and playback timing, sampling frames up to 30 fps.
      * The generation canvas is resolved separately.
      *
      * @param uri The local video URI for which your app holds read permission.

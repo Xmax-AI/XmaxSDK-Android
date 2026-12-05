@@ -14,7 +14,6 @@ import ai.xmax.sdk.CameraDevice as XmaxCameraDevice
 import ai.xmax.sdk.CameraPosition
 import ai.xmax.sdk.MediaDevices
 import ai.xmax.sdk.RealtimeCamera
-import ai.xmax.sdk.RealtimeCameraCaptureFormat
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeVideoFormat
 import ai.xmax.sdk.VideoFrame
@@ -87,7 +86,6 @@ internal class Camera2Capture(
      * @param format The requested output format.
      * @param selection The camera position or device identifier, or null to prefer front-facing.
      * @param rotation The clockwise correction relative to automatic orientation.
-     * @param captureFormat The preferred camera input format before orientation and resizing.
      * @param mirror The mirror override, or null for automatic mirroring.
      * @param onFrame The receiver of converted frames.
      * @param onError The receiver of capture errors after startup.
@@ -97,7 +95,6 @@ internal class Camera2Capture(
         format: RealtimeVideoFormat,
         selection: RealtimeCamera?,
         rotation: RealtimeCameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat?,
         mirror: Boolean?,
         onFrame: (VideoFrame) -> Unit,
         onError: (XmaxError) -> Unit,
@@ -106,7 +103,6 @@ internal class Camera2Capture(
             format,
             selection,
             rotation,
-            captureFormat,
             mirror,
         )
         stop()
@@ -160,14 +156,12 @@ internal class Camera2Capture(
      * @param format The target dimensions and frame rate.
      * @param selection The camera position or device identifier, or null to prefer front-facing.
      * @param rotation The manual correction used when choosing the input size for an external camera.
-     * @param captureFormat The preferred camera input format before orientation and resizing.
      * @param mirror The mirror override, or null for automatic mirroring.
      */
     private fun configure(
         format: RealtimeVideoFormat,
         selection: RealtimeCamera?,
         rotation: RealtimeCameraRotation,
-        captureFormat: RealtimeCameraCaptureFormat?,
         mirror: Boolean?,
     ): ConfigurationForCamera {
         val (camera, properties) = resolveCamera(selection)
@@ -198,15 +192,14 @@ internal class Camera2Capture(
             relativeRotation
         }
         val swap = sizeRotation % 180 != 0
-        val targetWidth = captureFormat?.width ?: if (swap) format.height else format.width
-        val targetHeight = captureFormat?.height ?: if (swap) format.width else format.height
-        val captureFps = captureFormat?.fps ?: format.fps
+        val targetWidth = if (swap) format.height else format.width
+        val targetHeight = if (swap) format.width else format.height
 
         val streams = checkNotNull(properties.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
         val sizes = streams.getOutputSizes(ImageFormat.YUV_420_888)
         val targetArea = targetWidth.toLong() * targetHeight
         val targetAspect = targetWidth.toDouble() / targetHeight
-        val frameIntervalNs = 1_000_000_000L / captureFps
+        val frameIntervalNs = 1_000_000_000L / format.fps
         val size = sizes.minBy { size ->
             val duration = streams.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size)
             val ratePenalty = if (duration > frameIntervalNs) 10.0 else 0.0
@@ -216,8 +209,8 @@ internal class Camera2Capture(
         }
         val ranges = properties.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
         val fps = ranges.minWithOrNull(compareBy(
-            { abs(it.upper - captureFps) },
-            { abs(it.lower - captureFps) },
+            { abs(it.upper - format.fps) },
+            { abs(it.lower - format.fps) },
         ))
         return ConfigurationForCamera(
             camera = camera,

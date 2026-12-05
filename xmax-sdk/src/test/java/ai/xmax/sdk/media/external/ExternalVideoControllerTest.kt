@@ -128,9 +128,9 @@ class ExternalVideoControllerTest {
         try {
             for ((input, expected) in listOf(
                 RealtimeVideoFormat(1080, 1920, 24) to RealtimeVideoFormat(1080, 1920, 24),
-                RealtimeVideoFormat(1920, 1080, 60) to RealtimeVideoFormat(1920, 1080, 60),
+                RealtimeVideoFormat(1920, 1080, 30) to RealtimeVideoFormat(1920, 1080, 30),
                 RealtimeVideoFormat(1280, 720, 24) to RealtimeVideoFormat(1280, 720, 24),
-                RealtimeVideoFormat(3840, 2160, 60) to RealtimeVideoFormat(1920, 1080, 60),
+                RealtimeVideoFormat(3840, 2160, 30) to RealtimeVideoFormat(1920, 1080, 30),
             )) {
                 val source = Source(videoFormat = input)
                 val stream = controller.create(source)
@@ -139,6 +139,29 @@ class ExternalVideoControllerTest {
                 controller.stop()
             }
         } finally { controller.stop(); Dispatchers.resetMain() }
+    }
+
+    @Test
+    fun `external source and requested output reject frame rates above 30 before binding`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val controller = ExternalVideoController(MediaService(), {}, {}, {})
+        try {
+            val format = RealtimeVideoFormat(1920, 1080, fps = 30)
+            val highRate = format.copy(fps = 60)
+            val highRateSource = Source(videoFormat = highRate)
+            val normalSource = Source(videoFormat = format)
+
+            for ((source, output) in listOf(highRateSource to null, highRateSource to format, normalSource to highRate)) {
+                val error = runCatching { controller.create(source, output) }.exceptionOrNull() as XmaxError
+                assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, error.code)
+                assertNull(source.sink)
+                assertNull(controller.currentTrack)
+            }
+            assertEquals(format, controller.create(normalSource).videoTrack?.videoFormat)
+        } finally {
+            controller.stop()
+            Dispatchers.resetMain()
+        }
     }
 
     @Test fun `explicit output controls dimensions fps and encoding settings`() = runTest {
