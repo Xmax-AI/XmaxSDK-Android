@@ -168,18 +168,6 @@ public class RtcMessageQueue(
     }
 
     /**
-     * Waits for signals queued at invocation to be submitted, throwing if the queue closes or sending fails.
-     */
-    suspend fun flush() {
-        val snapshot = synchronized(lock) {
-            checkAvailable()
-            completions.toList()
-        }
-
-        snapshot.forEach { it.await() }
-    }
-
-    /**
      * Closes the queue and cancels all incomplete send results.
      */
     fun close() {

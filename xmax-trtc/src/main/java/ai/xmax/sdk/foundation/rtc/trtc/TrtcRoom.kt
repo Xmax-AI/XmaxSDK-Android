@@ -194,15 +194,6 @@ internal class TrtcRoom(
         }
 
         /**
-         * Forwards metadata carried by a remote video stream.
-         */
-        override fun onRecvSEIMsg(userId: String, data: ByteArray) {
-            if (accepts(userId)) {
-                events()?.onSeiMessageReceived(RemoteStream(roomId, userId), data.toString(Charsets.UTF_8))
-            }
-        }
-
-        /**
          * Converts Tencent's local and remote network quality ratings.
          */
         override fun onNetworkQuality(
@@ -452,11 +443,6 @@ internal class TrtcRoom(
      * Discards pending coalescible messages.
      */
     override fun discardPendingMessages(key: String?) = sender.discardPendingMessages(key)
-
-    /**
-     * Waits until all currently queued commands have been submitted to TRTC.
-     */
-    override suspend fun awaitPendingMessages() = sender.flush()
 
     /**
      * Stops delivery and removes this room's listeners.

@@ -217,11 +217,6 @@ internal interface RtcManaging {
     )
 
     /**
-     * Waits for queued room signals to be submitted without blocking the main thread.
-     */
-    suspend fun awaitPendingMessages() = Unit
-
-    /**
      * Sets the RTC connection and media event listener.
      *
      * @param listener The event listener, or null to unregister it.

@@ -861,19 +861,6 @@ internal class StreamController(
     }
 
     /**
-     * Handles SEI carried by remote video.
-     *
-     * @param stream The remote stream identified by room and user.
-     * @param message The message to send or log.
-     */
-    override fun onSeiMessageReceived(
-        stream: RemoteStream,
-        message: String,
-    ) {
-        // Agora checks the task metadata attached to decoded video frames.
-    }
-
-    /**
      * Confirms the current result stream and restores audio already activated for the task.
      *
      * @param stream The remote stream identified by room and user.

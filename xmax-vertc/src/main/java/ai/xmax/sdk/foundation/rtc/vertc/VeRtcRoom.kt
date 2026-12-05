@@ -619,11 +619,6 @@ internal class VeRtcRoom(
     override fun discardPendingMessages(key: String?) = sender.discardPendingMessages(key)
 
     /**
-     * Waits for queued messages to be submitted to the native transport.
-     */
-    override suspend fun awaitPendingMessages() = sender.flush()
-
-    /**
      * Releases the native room after in-flight native sends have unwound.
      */
     override fun destroy() {

@@ -218,22 +218,6 @@ internal class RtcManager(
                                 message,
                             )
                         }
-
-                        /**
-                         * Handles SEI carried by remote video.
-                         *
-                         * @param stream The remote stream identified by room and user.
-                         * @param message The message to send or log.
-                         */
-                        override fun onSeiMessageReceived(
-                            stream: RemoteStream,
-                            message: String,
-                        ) {
-                            if (isCurrentLease(lease)) handleSeiMessageReceived(
-                                stream,
-                                message,
-                            )
-                        }
                     }
                     lease.engine.setEventListener(bridge)
                     lease.engine.setQualityListener(synchronized(stateLock) { qualityListener?.get() })
@@ -647,15 +631,6 @@ internal class RtcManager(
     }
 
     /**
-     * Waits for queued room signals to be submitted without blocking the main thread.
-     */
-    override suspend fun awaitPendingMessages() {
-        val room = synchronized(stateLock) { activeRoom?.room } ?: throw rtcError("RTC room is not joined")
-
-        room.awaitPendingMessages()
-    }
-
-    /**
      * Sets the RTC connection and media event listener.
      *
      * @param listener The event listener, or null to unregister it.
@@ -989,30 +964,6 @@ internal class RtcManager(
 
             roomListener?.invoke(stream, message)
             listener?.onUserMessageReceived(
-                stream,
-                message,
-            )
-        }
-    }
-
-    /**
-     * Forwards SEI from the current remote stream.
-     *
-     * @param stream The remote stream identified by room and user.
-     * @param message The message to send or log.
-     */
-    private fun handleSeiMessageReceived(
-        stream: RemoteStream,
-        message: String,
-    ) {
-        val room = synchronized(stateLock) { activeRoom?.takeIf { it.roomId == stream.roomId } } ?: return
-
-        eventCallbackScope.launch {
-            val listener = synchronized(stateLock) {
-                eventListener?.get().takeIf { activeRoom === room }
-            }
-
-            listener?.onSeiMessageReceived(
                 stream,
                 message,
             )

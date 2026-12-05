@@ -410,7 +410,6 @@ class StreamControllerTest {
         assertEquals(0, completions)
         assertFalse(confirmation.isCompleted)
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
-        rtc.emitSeiMessage(RemoteStream("room", "bot"), "task?os=android")
         confirmation.await()
         controller.activateNetworkVideoCompletion { completions++ }
         finish()
@@ -441,7 +440,6 @@ class StreamControllerTest {
         var completions = 0
         val context = RealtimeContext("prompt", referenceVideo = ai.xmax.sdk.RealtimeReferenceVideo("https://example.test/video.mp4"))
         controller.beginGeneration("first", RealtimeVideoFormat(704, 1280, 24), context)
-        rtc.emitSeiMessage(RemoteStream("room", "bot"), "first")
         controller.activateNetworkVideoCompletion { completions++ }
         controller.onUserMessageReceived(RemoteStream("room", "bot"), """{"event":"video_stopped","uid":"wrong"}""")
         controller.onUserMessageReceived(RemoteStream("room", "wrong"), """{"event":"video_stopped","uid":"first"}""")
@@ -454,7 +452,6 @@ class StreamControllerTest {
         runCurrent()
         assertEquals(0, completions)
         controller.beginGeneration("second", RealtimeVideoFormat(704, 1280, 24), context)
-        rtc.emitSeiMessage(RemoteStream("room", "bot"), "second")
         controller.activateNetworkVideoCompletion { completions++ }
         controller.onUserMessageReceived(RemoteStream("room", "bot"), """{"event":"video_stopped","uid":"first"}""")
         runCurrent()
@@ -526,8 +523,6 @@ class StreamControllerTest {
             controller.connect(RealtimeSessionConnection(agoraRoomJoinConfiguration("room", "user", "token"), "bot"), false) {}
             val confirmation = controller.beginGeneration("task", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"))
             kotlinx.coroutines.delay(10)
-            rtc.emitSeiMessage(RemoteStream("room", "bot"), "old-task")
-            rtc.emitSeiMessage(RemoteStream("room", "other-bot"), "task")
             assertFalse(confirmation.isCompleted)
             kotlinx.coroutines.delay(20)
             rtc.emitRemoteVideoPublished("bot", true, roomId = "room")
@@ -574,7 +569,6 @@ class StreamControllerTest {
             "task-id", RealtimeVideoFormat(704, 1280, 24), RealtimeContext("prompt"),
         )
         rtc.emitRemoteVideoPublished("bot-id", true)
-        rtc.emitSeiMessage(RemoteStream("room-id", "bot-id"), "task-id")
         confirmation.await()
 
         val disconnect = async(start = CoroutineStart.UNDISPATCHED) { controller.disconnect() }
@@ -617,7 +611,6 @@ class StreamControllerTest {
             context = RealtimeContext("prompt"),
         )
         rtc.emitRemoteVideoPublished("bot-id", true)
-        rtc.emitSeiMessage(RemoteStream("room-id", "bot-id"), "task-id")
         confirmation.await()
         controller.activateRemoteAudio()
 
@@ -727,7 +720,6 @@ class StreamControllerTest {
         )
         rtc.emitRemoteVideoPublished("bot-id", true)
         val remoteStream = RemoteStream("room-id", "bot-id")
-        rtc.emitSeiMessage(remoteStream, "task-id")
 
         confirmation.await()
         assertEquals(listOf(remoteStream), remoteEvents.filterNotNull())
@@ -756,7 +748,6 @@ class StreamControllerTest {
             videoFormat = RealtimeVideoFormat(704, 1280, 24),
             context = RealtimeContext("next prompt"),
         )
-        rtc.emitSeiMessage(remoteStream, "next-task-id")
         restarted.await()
         assertEquals(listOf(remoteStream, remoteStream), remoteEvents.filterNotNull())
         assertEquals(
@@ -770,7 +761,7 @@ class StreamControllerTest {
     }
 
     @Test
-    fun `SEI cannot confirm generation without target bot publication`() = runTest {
+    fun `generation waits for target bot publication in the current room`() = runTest {
         val rtc = RtcManagingStub()
         val remoteEvents = mutableListOf<RemoteStream?>()
         val controller = StreamController(
@@ -789,23 +780,12 @@ class StreamControllerTest {
             RealtimeSessionConnection(agoraRoomJoinConfiguration("room-id", "user-id", "token"), "bot-id"),
             includeLocalAudio = false,
         ) {}
-        val taskId = "task-token?os=android"
         val confirmation = controller.beginGeneration(
-            taskId,
+            "task-token?os=android",
             RealtimeVideoFormat(704, 1280, 24),
             RealtimeContext("prompt"),
         )
         val stream = RemoteStream("room-id", "bot-id")
-
-        listOf(
-            "",
-            "?os=android",
-            "task-token-other?os=android&index=0",
-            "task-toke?os=android&index=0",
-            "task-other?os=android&index=0",
-        ).forEach { rtc.emitSeiMessage(stream, it) }
-        rtc.emitSeiMessage(RemoteStream("other-room", "bot-id"), "$taskId&index=0")
-        rtc.emitSeiMessage(RemoteStream("room-id", "other-bot"), "$taskId&index=0")
 
         assertFalse(confirmation.isCompleted)
         assertTrue(remoteEvents.isEmpty())

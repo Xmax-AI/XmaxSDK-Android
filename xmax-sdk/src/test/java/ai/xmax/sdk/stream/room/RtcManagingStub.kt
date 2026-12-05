@@ -281,13 +281,6 @@ internal class RtcManagingStub(
         synchronized(lock) { eventListener }?.onRemoteVideoPublished(RemoteStream(roomId, userId), published)
     }
 
-    fun emitSeiMessage(
-        stream: RemoteStream,
-        message: String,
-    ) {
-        synchronized(lock) { eventListener }?.onSeiMessageReceived(stream, message)
-    }
-
     fun emitRemoteVideoFrame(
         stream: RemoteStream,
         width: Int,

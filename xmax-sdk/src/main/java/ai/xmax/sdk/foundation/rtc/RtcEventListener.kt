@@ -62,15 +62,4 @@ public interface RtcEventListener {
         stream: RemoteStream,
         message: String,
     ) = Unit
-
-    /**
-     * Handles SEI carried by remote video.
-     *
-     * @param stream The remote stream identified by room and user.
-     * @param message The message to send or log.
-     */
-    fun onSeiMessageReceived(
-        stream: RemoteStream,
-        message: String,
-    )
 }

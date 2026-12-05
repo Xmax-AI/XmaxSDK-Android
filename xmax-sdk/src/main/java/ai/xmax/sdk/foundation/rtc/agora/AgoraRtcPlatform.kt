@@ -1323,13 +1323,6 @@ private class AgoraRtcPlatform(
         }
 
         /**
-         * Waits for queued room signals to be submitted without blocking the main thread.
-         */
-        override suspend fun awaitPendingMessages() {
-            sender.flush()
-        }
-
-        /**
          * Leaves the room and clears its publication and subscription state.
          *
          * @return The RTC result: nonnegative if accepted, negative on failure.

@@ -13,7 +13,7 @@ package ai.xmax.sdk.foundation.rtc
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -37,13 +37,13 @@ public class RtcMessageQueueTest {
         val cancelled = queue.enqueue("obsolete", reportFailure = false)
         runCurrent()
         cancelled.cancel()
-        queue.enqueue("current", reportFailure = false)
+        val current = queue.enqueue("current", reportFailure = false)
         advanceTimeBy(1_001)
         runCurrent()
 
         assertFalse(packets.contains("obsolete"))
         assertEquals("current", packets.last())
-        queue.flush()
+        current.await()
         queue.close()
     }
 
@@ -145,13 +145,13 @@ public class RtcMessageQueueTest {
     public fun `pending trajectories share one result and do not fill the queue`() = runTest {
         val packets = mutableListOf<String>()
         val queue = queue(packets)
-        queue.enqueue("start")
+        val start = queue.enqueue("start")
         val first = queue.enqueue("position-0", "tracks:task")
         repeat(200) { assertSame(first, queue.enqueue("position-$it", "tracks:task")) }
-        queue.enqueue("condition")
-        queue.enqueue("stop")
+        val condition = queue.enqueue("condition")
+        val stop = queue.enqueue("stop")
         runCurrent()
-        queue.flush()
+        listOf(start, first, condition, stop).awaitAll()
         assertEquals(listOf("start", "position-199", "condition", "stop"), packets)
         queue.close()
     }
@@ -216,21 +216,22 @@ public class RtcMessageQueueTest {
     }
 
     @Test
-    public fun `discarding last trajectory does not finish flush before earlier controls`() = runTest {
+    public fun `discarding a trajectory completes its result while earlier controls wait`() = runTest {
         val packets = mutableListOf<String>()
         val queue = queue(packets)
         repeat(58) { queue.enqueue("budget") }
         runCurrent()
-        queue.enqueue("control")
-        queue.enqueue("old", "tracks:task")
-        val flushing = async { queue.flush() }
+        val control = queue.enqueue("control")
+        val trajectory = queue.enqueue("old", "tracks:task")
         runCurrent()
         queue.discardPendingMessages()
         runCurrent()
-        assertFalse(flushing.isCompleted)
+        assertTrue(trajectory.isCompleted)
+        trajectory.await()
+        assertFalse(control.isCompleted)
         advanceTimeBy(1_000)
         runCurrent()
-        flushing.await()
+        control.await()
         assertEquals("control", packets.last())
         assertFalse(packets.contains("old"))
         queue.close()
@@ -277,7 +278,7 @@ public class RtcMessageQueueTest {
     }
 
     @Test
-    public fun `send failure fails all results flush and later submissions`() = runTest {
+    public fun `send failure fails queued results and later submissions`() = runTest {
         val failure = IllegalStateException("RTC rejected packet")
         val failures = mutableListOf<Throwable>()
         val queue = RtcMessageQueue(backgroundScope, send = { throw failure }, onFailure = failures::add)
@@ -286,7 +287,6 @@ public class RtcMessageQueueTest {
         runCurrent()
         assertEquals(failure.message, runCatching { first.await() }.exceptionOrNull()?.message)
         assertEquals(failure.message, runCatching { second.await() }.exceptionOrNull()?.message)
-        assertSame(failure, runCatching { queue.flush() }.exceptionOrNull())
         assertSame(failure, runCatching { queue.enqueue("stop") }.exceptionOrNull())
         assertEquals(listOf(failure), failures)
         queue.close()

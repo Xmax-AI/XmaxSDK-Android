@@ -973,7 +973,6 @@ class XmaxRealtimeManagerTest {
             signal.getJSONObject("params").getInt("max_bitrate"))
         val taskId = signal.getString("uid")
         rtc.emitRemoteVideoPublished("bot", true, roomId = "room-1")
-        rtc.emitSeiMessage(RemoteStream("room-1", "bot"), taskId)
         runCurrent()
         stream.onUserMessageReceived(RemoteStream("room-1", "bot"), """{"event":"video_stopped","uid":"$taskId"}""")
         runCurrent()

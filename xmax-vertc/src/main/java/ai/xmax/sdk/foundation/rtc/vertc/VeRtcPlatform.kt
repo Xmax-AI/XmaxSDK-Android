@@ -39,7 +39,6 @@ import com.ss.bytertc.engine.type.PerformanceAlarmMode
 import com.ss.bytertc.engine.type.PerformanceAlarmReason
 import com.ss.bytertc.engine.type.SourceWantedData
 import com.ss.bytertc.engine.utils.AudioFrame as VeRtcAudioFrame
-import java.nio.ByteBuffer
 
 /**
  * Loads Volcengine only for sessions that use its RTC credentials.
@@ -109,19 +108,6 @@ internal class VeRtcPlatform(
             if (state == ConnectionState.CONNECTION_STATE_FAILED.value) {
                 activeRoom?.fail("VERTC_CONNECTION_FAILED ($reason)")
             }
-        }
-
-        /**
-         * Delivers in-band result metadata from the selected publisher.
-         */
-        override fun onSEIMessageReceived(
-            streamId: String,
-            info: StreamInfo,
-            message: ByteBuffer,
-        ) {
-            val room = activeRoom ?: return
-            val stream = room.resolveVideoEventStream(streamId, info) ?: return
-            events?.onSeiMessageReceived(stream, Charsets.UTF_8.decode(message.duplicate()).toString())
         }
 
         /**

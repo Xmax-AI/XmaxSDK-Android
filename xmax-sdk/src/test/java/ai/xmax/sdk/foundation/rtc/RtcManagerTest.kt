@@ -726,19 +726,11 @@ public class RtcManagerTest {
         room.emit(roomId = "room-1", joined = true)
         joining.await()
 
+        engine.eventListener?.onRemoteVideoPublished(RemoteStream("another-room", "bot-user"), true)
         engine.eventListener?.onRemoteVideoPublished(RemoteStream("room-1", "bot-user"), true)
-        engine.eventListener?.onSeiMessageReceived(
-            RemoteStream(roomId = "another-room", userId = "bot-user"),
-            "ignored",
-        )
-        engine.eventListener?.onSeiMessageReceived(
-            RemoteStream(roomId = "room-1", userId = "bot-user"),
-            "task-id",
-        )
         runCurrent()
 
         assertEquals(listOf("bot-user" to true), listener.remoteVideoEvents)
-        assertEquals(listOf("room-1:bot-user" to "task-id"), listener.seiEvents)
         engine.eventListener?.onUserMessageReceived(RemoteStream("old-room", "bot-user"), "ignored")
         val receipts = mutableListOf<String>()
         manager.setRoomMessageListener { _, message -> receipts += message }
@@ -753,14 +745,9 @@ public class RtcManagerTest {
         assertEquals(1, listener.userMessages.size)
         assertEquals(listOf("video_stopped"), receipts)
         engine.eventListener?.onRemoteVideoPublished(RemoteStream("room-1", "bot-user"), false)
-        engine.eventListener?.onSeiMessageReceived(
-            RemoteStream(roomId = "room-1", userId = "bot-user"),
-            "late",
-        )
         runCurrent()
 
         assertEquals(1, listener.remoteVideoEvents.size)
-        assertEquals(1, listener.seiEvents.size)
     }
 
     /**
@@ -989,7 +976,6 @@ public class RtcManagerTest {
         val errors = mutableListOf<XmaxError>()
         val listener = object : RtcEventListener {
             override fun onRemoteVideoPublished(stream: RemoteStream, published: Boolean) = Unit
-            override fun onSeiMessageReceived(stream: RemoteStream, message: String) = Unit
             override fun onRoomTerminated(roomId: String, error: XmaxError) { errors += error }
         }
         manager.setEventListener(listener)
@@ -1311,7 +1297,6 @@ private class EventListenerStub : RtcEventListener {
     val subscriptionFailures = mutableListOf<Pair<RemoteStream, XmaxError>>()
     val userMessages = mutableListOf<Pair<String, String>>()
     override fun onUserMessageReceived(stream: RemoteStream, message: String) { userMessages += stream.key to message }
-    val seiEvents = mutableListOf<Pair<String, String>>()
 
     override fun onRemoteVideoPublished(
         stream: RemoteStream,
@@ -1325,13 +1310,6 @@ private class EventListenerStub : RtcEventListener {
         error: XmaxError,
     ) {
         subscriptionFailures += stream to error
-    }
-
-    override fun onSeiMessageReceived(
-        stream: RemoteStream,
-        message: String,
-    ) {
-        seiEvents += stream.key to message
     }
 }
 

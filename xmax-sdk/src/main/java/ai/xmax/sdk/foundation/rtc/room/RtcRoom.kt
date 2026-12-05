@@ -103,11 +103,6 @@ public interface RtcRoom {
     )
 
     /**
-     * Waits for queued signals to reach RTC, throwing if the room leaves or sending fails.
-     */
-    suspend fun awaitPendingMessages() = Unit
-
-    /**
      * Destroys the room and releases listeners and asynchronous tasks.
      */
     fun destroy()
