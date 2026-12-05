@@ -145,18 +145,8 @@ internal class XmaxRealtimeManager(
     /**
      * The camera's resolved media format, or null for other input sources.
      */
-    override val currentCameraVideoFormat: RealtimeVideoFormat?
+    override val currentCameraFormat: RealtimeVideoFormat?
         get() = mediaController.currentTrack?.takeIf { it.position != null }?.videoFormat
-
-    /**
-     * The predefined format matching current camera dimensions, independent of frame rate or encoding level.
-     */
-    override val currentCameraFormat: RealtimeCameraFormat?
-        get() = currentCameraVideoFormat?.let { format ->
-            RealtimeCameraFormat.entries.firstOrNull {
-                it.size.width == format.width && it.size.height == format.height
-            }
-        }
 
     /**
      * The uplink level successfully applied to the current connection.
@@ -463,17 +453,18 @@ internal class XmaxRealtimeManager(
     }
 
     /**
-     * Updates camera dimensions while preserving frame rate and encoding settings.
+     * Updates a ready, disconnected camera's framing ratio while preserving frame rate and encoding settings.
      *
-     * @param format The predefined output dimensions supported by the model.
+     * @param videoFormat The framing ratio used to select the model's output dimensions.
      */
     override suspend fun updateCameraFormat(
-        format: RealtimeCameraFormat,
+        videoFormat: RealtimeCameraRatio,
     ) {
         updateCameraFormat { current ->
+            val target = configuration.model.resolveCameraVideoFormat(videoFormat)
             current.copy(
-                width = format.size.width,
-                height = format.size.height,
+                width = target.width,
+                height = target.height,
             )
         }
     }
@@ -488,7 +479,7 @@ internal class XmaxRealtimeManager(
     ) {
         execute(OperationKind.MEDIA) { token ->
             ensureLocalMediaCanChange()
-            val current = currentCameraVideoFormat
+            val current = currentCameraFormat
             if (currentState.connectionState != RealtimeConnectionState.READY || current == null) {
                 throw invalid("Camera preview must be ready before updating its format")
             }

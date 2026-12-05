@@ -25,7 +25,6 @@ import ai.xmax.sdk.resolveFrameRotation
 import ai.xmax.sdk.media.video.Yuv420VideoFrameConverter
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -173,16 +172,9 @@ internal class Camera2Capture(
             Surface.ROTATION_270 -> 270
             else -> 0
         }
-        val displayIsLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val wantsLandscape = format.width > format.height
-        val targetDegrees = if (format.width != format.height && displayIsLandscape != wantsLandscape) {
-            (displayDegrees + 90) % 360
-        } else {
-            displayDegrees
-        }
         val relativeRotation = when (camera.position) {
-            CameraPosition.FRONT -> (sensorOrientation + targetDegrees) % 360
-            CameraPosition.BACK -> (sensorOrientation - targetDegrees + 360) % 360
+            CameraPosition.FRONT -> (sensorOrientation + displayDegrees) % 360
+            CameraPosition.BACK -> (sensorOrientation - displayDegrees + 360) % 360
             null -> sensorOrientation
         }
         val orientation = VideoRotation.entries.first { it.degrees == relativeRotation }

@@ -45,12 +45,7 @@ public interface XmaxRealtimeManaging {
      *
      * Transmission quality changes do not alter the media format.
      */
-    public val currentCameraVideoFormat: RealtimeVideoFormat?
-
-    /**
-     * The predefined format matching the current camera dimensions, or null if there is no match.
-     */
-    public val currentCameraFormat: RealtimeCameraFormat?
+    public val currentCameraFormat: RealtimeVideoFormat?
 
     /**
      * Updates a ready, disconnected camera format while preserving stream and view bindings.
@@ -64,13 +59,13 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
-     * Updates camera dimensions while preserving frame rate and encoding settings.
+     * Updates a ready, disconnected camera's framing ratio while preserving frame rate and encoding settings.
      *
-     * @param format The predefined output dimensions supported by the model.
+     * @param videoFormat The framing ratio used to select the model's output dimensions.
      * @throws XmaxError If state, format, operation conflicts, or capture configuration prevent the update.
      */
     public suspend fun updateCameraFormat(
-        format: RealtimeCameraFormat,
+        videoFormat: RealtimeCameraRatio,
     )
 
     /**
@@ -267,9 +262,9 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
-     * Creates a local camera stream with a predefined video format and the model's default frame rate.
+     * Creates a local camera stream with the dimensions for the selected ratio and the model's default frame rate.
      *
-     * @param videoFormat The model-supported camera resolution.
+     * @param videoFormat The framing ratio used to select the model's output dimensions.
      * @param camera The camera position or identifier from [MediaDevices.listCameraDevices]. Omit to prefer a front camera.
      * @param microphone The input to use when connected, disabled by default.
      * @param rotation The clockwise correction relative to automatic orientation.
@@ -279,37 +274,20 @@ public interface XmaxRealtimeManaging {
      * @throws XmaxError If the options, permissions, selected device, or camera startup prevent creation.
      */
     public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeCameraFormat,
+        videoFormat: RealtimeCameraRatio,
         camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,
         mirror: Boolean? = null,
         warmupMs: Long = 0L,
     ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = resolveCameraFormat(videoFormat),
+        videoFormat = configuration.model.resolveCameraVideoFormat(videoFormat),
         camera = camera,
         microphone = microphone,
         rotation = rotation,
         mirror = mirror,
         warmupMs = warmupMs,
     )
-
-    /**
-     * Resolves predefined dimensions to a model-supported video format.
-     *
-     * @param format The requested camera dimensions.
-     * @return The matching format with the model's default frame rate.
-     */
-    private fun resolveCameraFormat(
-        format: RealtimeCameraFormat,
-    ): RealtimeVideoFormat {
-        return configuration.model.supportedVideoFormats.firstOrNull {
-            it.width == format.size.width && it.height == format.size.height
-        } ?: throw XmaxError(
-            XmaxErrorCode.INVALID_CONFIGURATION,
-            "Model does not support the requested camera format",
-        )
-    }
 
     /**
      * Creates a local camera stream with configurable camera and microphone inputs.

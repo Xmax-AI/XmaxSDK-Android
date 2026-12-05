@@ -18,14 +18,14 @@ package ai.xmax.sdk
  * @property id The model identifier sent to the server.
  * @property displayName The display name shown to developers and users.
  * @property maximumInputPixels The maximum local frame pixel area.
- * @property cameraFormats The fixed resolution buckets supported by the model.
+ * @property cameraSizes The camera output dimensions for each supported framing ratio.
  * @property redundantSignalingEnabled Whether generation commands use RTC retries and HTTP relay; defaults to false.
  */
 public enum class RealtimeModel(
     public val id: String,
     public val displayName: String,
     public val maximumInputPixels: Int,
-    private val cameraFormats: List<RealtimeCameraFormat>,
+    private val cameraSizes: Map<RealtimeCameraRatio, VideoSize>,
     internal val redundantSignalingEnabled: Boolean = false,
 ) {
 
@@ -36,12 +36,12 @@ public enum class RealtimeModel(
         id = "x2.1",
         displayName = "X2.1",
         maximumInputPixels = 2_100_000,
-        cameraFormats = listOf(
-            RealtimeCameraFormat.RESOLUTION_1920X1080,
-            RealtimeCameraFormat.RESOLUTION_1080X1920,
-            RealtimeCameraFormat.RESOLUTION_1408X1408,
-            RealtimeCameraFormat.RESOLUTION_1152X1536,
-            RealtimeCameraFormat.RESOLUTION_1536X1152,
+        cameraSizes = mapOf(
+            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
+            RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
+            RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
+            RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
+            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
         ),
         redundantSignalingEnabled = true,
     ),
@@ -53,12 +53,12 @@ public enum class RealtimeModel(
         id = "x2.1-flash",
         displayName = "X2.1 Flash",
         maximumInputPixels = 960 * 960,
-        cameraFormats = listOf(
-            RealtimeCameraFormat.RESOLUTION_704X1280,
-            RealtimeCameraFormat.RESOLUTION_1280X704,
-            RealtimeCameraFormat.RESOLUTION_960X960,
-            RealtimeCameraFormat.RESOLUTION_1024X768,
-            RealtimeCameraFormat.RESOLUTION_768X1024,
+        cameraSizes = mapOf(
+            RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
+            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
+            RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
+            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
+            RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
         ),
     ),
 
@@ -71,13 +71,7 @@ public enum class RealtimeModel(
      * them into the closest model canvas.
      */
     public val supportedVideoFormats: List<RealtimeVideoFormat>
-        get() = cameraFormats.map { format ->
-            RealtimeVideoFormat(
-                width = format.size.width,
-                height = format.size.height,
-                fps = defaultFrameRate,
-            )
-        }
+        get() = cameraSizes.values.map(::cameraVideoFormat)
 
     /**
      * The minimum local media and uplink pixel area.
@@ -106,4 +100,35 @@ public enum class RealtimeModel(
             return formats.firstOrNull { it.width < it.height }
                 ?: formats.first()
         }
+
+    /**
+     * Resolves a camera framing ratio to the model's fixed output format.
+     *
+     * @param ratio The requested camera framing ratio.
+     * @return The corresponding output dimensions with the model's default frame rate.
+     * @throws XmaxError If the model does not support the requested ratio.
+     */
+    internal fun resolveCameraVideoFormat(
+        ratio: RealtimeCameraRatio,
+    ): RealtimeVideoFormat {
+        val size = cameraSizes[ratio] ?: throw XmaxError(
+            XmaxErrorCode.INVALID_CONFIGURATION,
+            "Model $id does not support camera ratio $ratio",
+        )
+        return cameraVideoFormat(size)
+    }
+
+    /**
+     * Applies the model's default frame rate to a supported camera size.
+     *
+     * @param size The model-supported camera dimensions.
+     * @return The camera output format with default frame rate and encoding settings.
+     */
+    private fun cameraVideoFormat(
+        size: VideoSize,
+    ): RealtimeVideoFormat = RealtimeVideoFormat(
+        width = size.width,
+        height = size.height,
+        fps = defaultFrameRate,
+    )
 }

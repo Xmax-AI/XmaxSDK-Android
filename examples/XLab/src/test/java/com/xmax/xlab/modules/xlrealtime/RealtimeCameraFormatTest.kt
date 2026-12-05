@@ -10,6 +10,7 @@
 
 package com.xmax.xlab.modules.xlrealtime
 
+import ai.xmax.sdk.RealtimeCameraRatio
 import ai.xmax.sdk.RealtimeConnectionState
 import ai.xmax.sdk.RealtimeModel
 import ai.xmax.sdk.RealtimeVideoFormat
@@ -24,15 +25,34 @@ class RealtimeCameraFormatTest {
     fun `model formats display reduced ratios instead of pixel dimensions`() {
         assertEquals(
             listOf("16:9", "9:16", "1:1", "3:4", "4:3"),
-            RealtimeModel.X2_1.supportedVideoFormats.map(::cameraAspectRatioLabel),
+            RealtimeModel.X2_1.supportedVideoFormats.mapNotNull(::cameraRatio).map(::cameraAspectRatioLabel),
         )
     }
 
     @Test
-    fun `equivalent sizes share the same ratio label`() {
-        assertEquals("16:9", cameraAspectRatioLabel(RealtimeVideoFormat(1280, 720, 24)))
-        assertEquals("9:16", cameraAspectRatioLabel(RealtimeVideoFormat(720, 1280, 30)))
-        assertEquals("1:1", cameraAspectRatioLabel(RealtimeVideoFormat(800, 800, 30)))
+    fun `flash formats map to the SDK ratio options and standard labels`() {
+        val ratios = RealtimeModel.X2_1_FLASH.supportedVideoFormats.mapNotNull(::cameraRatio)
+        assertEquals(
+            listOf(
+                RealtimeCameraRatio.RATIO_9_16,
+                RealtimeCameraRatio.RATIO_16_9,
+                RealtimeCameraRatio.RATIO_1_1,
+                RealtimeCameraRatio.RATIO_4_3,
+                RealtimeCameraRatio.RATIO_3_4,
+            ),
+            ratios,
+        )
+        assertEquals(
+            listOf("9:16", "16:9", "1:1", "4:3", "3:4"),
+            ratios.map(::cameraAspectRatioLabel),
+        )
+    }
+
+    @Test
+    fun `equivalent sizes resolve to the same ratio option`() {
+        assertEquals(RealtimeCameraRatio.RATIO_16_9, cameraRatio(RealtimeVideoFormat(1280, 720, 24)))
+        assertEquals(RealtimeCameraRatio.RATIO_9_16, cameraRatio(RealtimeVideoFormat(720, 1280, 30)))
+        assertEquals(RealtimeCameraRatio.RATIO_1_1, cameraRatio(RealtimeVideoFormat(800, 800, 30)))
     }
 
     @Test

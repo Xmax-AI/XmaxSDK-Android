@@ -10,17 +10,18 @@
 
 package com.xmax.xlab.modules.xlrealtime
 
+import ai.xmax.sdk.RealtimeCameraRatio
 import ai.xmax.sdk.RealtimeConnectionState
 import ai.xmax.sdk.RealtimeVideoFormat
 import androidx.annotation.StringRes
 import com.xmax.xlab.R
 
 /**
- * Formats camera dimensions as a reduced width-to-height ratio.
+ * Finds the camera ratio represented by a supported output format, including Flash's wide and tall sizes.
  */
-internal fun cameraAspectRatioLabel(
+internal fun cameraRatio(
     format: RealtimeVideoFormat,
-): String {
+): RealtimeCameraRatio? {
     var divisor = format.width
     var remainder = format.height
     while (remainder != 0) {
@@ -30,7 +31,27 @@ internal fun cameraAspectRatioLabel(
     }
 
     divisor = divisor.coerceAtLeast(1)
-    return "${format.width / divisor}:${format.height / divisor}"
+    return when (format.width / divisor to format.height / divisor) {
+        16 to 9, 20 to 11 -> RealtimeCameraRatio.RATIO_16_9
+        9 to 16, 11 to 20 -> RealtimeCameraRatio.RATIO_9_16
+        1 to 1 -> RealtimeCameraRatio.RATIO_1_1
+        3 to 4 -> RealtimeCameraRatio.RATIO_3_4
+        4 to 3 -> RealtimeCameraRatio.RATIO_4_3
+        else -> null
+    }
+}
+
+/**
+ * Formats the ratio shown in the camera menu.
+ */
+internal fun cameraAspectRatioLabel(
+    ratio: RealtimeCameraRatio,
+): String = when (ratio) {
+    RealtimeCameraRatio.RATIO_16_9 -> "16:9"
+    RealtimeCameraRatio.RATIO_9_16 -> "9:16"
+    RealtimeCameraRatio.RATIO_1_1 -> "1:1"
+    RealtimeCameraRatio.RATIO_3_4 -> "3:4"
+    RealtimeCameraRatio.RATIO_4_3 -> "4:3"
 }
 
 /**

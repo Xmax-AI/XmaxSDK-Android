@@ -85,36 +85,46 @@ class XmaxRealtimeManagerTest {
     }
 
     @Test
-    fun `camera format updates require ready disconnected preview and preserve track bindings`() = runTest {
-        val f = Fixture(StandardTestDispatcher(testScheduler))
-        assertNull(f.manager.currentCameraVideoFormat)
+    fun `camera ratio updates use the selected model and preserve track and encoding settings`() = runTest {
+        val model = RealtimeModel.X2_1_FLASH
+        val f = Fixture(
+            StandardTestDispatcher(testScheduler),
+            mediaService = MediaService(model),
+            configuration = RealtimeConfiguration(model = model),
+        )
         assertNull(f.manager.currentCameraFormat)
-        val initial = RealtimeVideoFormat(1080, 1920, 24, 1500, 3000)
+        val initial = RealtimeVideoFormat(
+            width = 704,
+            height = 1_280,
+            fps = 24,
+            minimumBitrate = 1_500,
+            maximumBitrate = 3_000,
+            encoderPreference = RealtimeVideoEncoderPreference.MAINTAIN_QUALITY,
+        )
         f.media.reportPreviewReadyOnCreate = false
         val local = f.manager.createLocalCameraStream(initial, RealtimeCamera.Position(CameraPosition.BACK))
-        val updated = initial.copy(width = 1920, height = 1080)
-        val preparingError = runCatching { f.manager.updateCameraFormat(updated) }.exceptionOrNull()
+        val ratio = RealtimeCameraRatio.RATIO_16_9
+        val updated = initial.copy(width = 1_280, height = 704)
+        val preparingError = runCatching { f.manager.updateCameraFormat(videoFormat = ratio) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (preparingError as XmaxError).code)
         f.media.registeredCameraPreviewReadyListener!!.onCameraPreviewReady()
 
-        f.manager.updateCameraFormat(updated)
-        assertEquals(updated, f.manager.currentCameraVideoFormat)
-        assertEquals(RealtimeCameraFormat.RESOLUTION_1920X1080, f.manager.currentCameraFormat)
+        f.manager.updateCameraFormat(videoFormat = ratio)
+        assertEquals(updated, f.manager.currentCameraFormat)
         assertSame(local.videoTrack, f.media.currentTrack)
         assertEquals(CameraPosition.BACK, local.videoTrack!!.position)
 
         val unsupported = runCatching { f.manager.updateCameraFormat(initial.copy(width = 720, height = 1280)) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (unsupported as XmaxError).code)
         assertEquals(RealtimeConnectionState.READY, f.manager.currentState.connectionState)
-        assertEquals(updated, f.manager.currentCameraVideoFormat)
+        assertEquals(updated, f.manager.currentCameraFormat)
 
         f.manager.connect(local)
         val connected = runCatching { f.manager.updateCameraFormat(initial) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (connected as XmaxError).code)
         assertEquals(RealtimeConnectionState.CONNECTED, f.manager.currentState.connectionState)
-        assertEquals(updated, f.manager.currentCameraVideoFormat)
+        assertEquals(updated, f.manager.currentCameraFormat)
         f.manager.close()
-        assertNull(f.manager.currentCameraVideoFormat)
         assertNull(f.manager.currentCameraFormat)
     }
 
@@ -131,24 +141,15 @@ class XmaxRealtimeManagerTest {
     }
 
     @Test
-    fun `default camera uses x21 format and predefined format updates preserve preview`() = runTest {
+    fun `default camera uses x21 format and ratio updates preserve preview`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val local = f.manager.createLocalCameraStream()
         val expected = RealtimeVideoFormat(1080, 1920, 30)
-        assertEquals(expected, f.manager.currentCameraVideoFormat)
-        assertEquals(RealtimeCameraFormat.RESOLUTION_1080X1920, f.manager.currentCameraFormat)
+        assertEquals(expected, f.manager.currentCameraFormat)
         assertEquals(CameraPosition.FRONT, local.videoTrack?.cameraDevice?.position)
-        val supportedFormats = f.manager.configuration.model.supportedVideoFormats
-        val cameraFormats = RealtimeCameraFormat.entries.filter { cameraFormat ->
-            supportedFormats.any { it.width == cameraFormat.size.width && it.height == cameraFormat.size.height }
-        }
-        for (cameraFormat in cameraFormats) {
-            f.manager.updateCameraFormat(format = cameraFormat)
-            val format = expected.copy(width = cameraFormat.size.width, height = cameraFormat.size.height)
-            assertEquals(format, f.manager.currentCameraVideoFormat)
-            assertEquals(cameraFormat, f.manager.currentCameraFormat)
-            assertSame(local.videoTrack, f.media.currentTrack)
-        }
+        f.manager.updateCameraFormat(videoFormat = RealtimeCameraRatio.RATIO_1_1)
+        assertEquals(expected.copy(width = 1_408, height = 1_408), f.manager.currentCameraFormat)
+        assertSame(local.videoTrack, f.media.currentTrack)
         val previous = local.videoTrack!!.videoFormat
         f.media.createError = XmaxError(XmaxErrorCode.RTC_ERROR, "configuration failed")
         assertTrue(runCatching { f.manager.updateCameraFormat(expected.copy(width = 1920, height = 1080)) }.isFailure)
@@ -158,7 +159,6 @@ class XmaxRealtimeManagerTest {
 
         f.media.createError = null
         f.manager.createLocalImageStream(byteArrayOf(1))
-        assertNull(f.manager.currentCameraVideoFormat)
         assertNull(f.manager.currentCameraFormat)
         val image = runCatching { f.manager.updateCameraFormat(expected) }.exceptionOrNull()
         assertEquals(XmaxErrorCode.INVALID_CONFIGURATION, (image as XmaxError).code)
@@ -166,25 +166,40 @@ class XmaxRealtimeManagerTest {
     }
 
     @Test
-    fun `every predefined camera format creates a stream at the default frame rate`() = runTest {
+    fun `camera ratios resolve to each model's dimensions and default frame rate`() = runTest {
+        val expectedSizes = mapOf(
+            RealtimeModel.X2_1 to mapOf(
+                RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
+                RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
+                RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
+                RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
+                RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
+            ),
+            RealtimeModel.X2_1_FLASH to mapOf(
+                RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
+                RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
+                RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
+                RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
+                RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
+            ),
+        )
         for (model in RealtimeModel.entries) {
-            for (format in model.supportedVideoFormats) {
-                val cameraFormat = RealtimeCameraFormat.entries.single {
-                    it.size.width == format.width && it.size.height == format.height
-                }
+            for (ratio in RealtimeCameraRatio.entries) {
+                val size = expectedSizes.getValue(model).getValue(ratio)
+                val format = RealtimeVideoFormat(size.width, size.height, model.defaultFrameRate)
                 val f = Fixture(
                     StandardTestDispatcher(testScheduler),
                     mediaService = MediaService(model),
                     configuration = RealtimeConfiguration(model = model),
                 )
                 val stream = f.manager.createLocalCameraStream(
-                    videoFormat = cameraFormat,
+                    videoFormat = ratio,
                     camera = RealtimeCamera.Device("back"),
                 )
 
                 assertEquals(format, stream.videoTrack?.videoFormat)
                 assertEquals("back", stream.videoTrack?.cameraDevice?.id)
-                assertEquals(cameraFormat, f.manager.currentCameraFormat)
+                assertEquals(format, f.manager.currentCameraFormat)
                 assertEquals(RealtimeConnectionState.READY, f.manager.currentState.connectionState)
                 f.manager.close()
             }
@@ -2234,7 +2249,7 @@ class XmaxRealtimeManagerTest {
         mediaService: MediaServicing = MediaService(),
         configuration: RealtimeConfiguration = RealtimeConfiguration(),
     ) {
-        val media = MediaStub()
+        val media = MediaStub(mediaService)
         val stream = StreamStub(qualityHistory, qualityNow)
         val render = object : RenderControlling by (frameGate ?: RenderStub(frames)) {
             // JVM tests exercise the real frame gate; Android view/trajectory binding has device tests.
@@ -2310,7 +2325,14 @@ private class SessionStub : RealtimeSessionServicing {
     override suspend fun stopHeartbeat() { heartbeatJob?.cancelAndJoin(); heartbeatJob = null }
     override suspend fun closeSession(sessionId: String) { currentCoroutineContext().ensureActive(); closed += sessionId }
 }
-private class MediaStub : MediaControlling {
+/**
+ * Provides in-memory media tracks for realtime manager tests.
+ *
+ * @property mediaService The service validating camera dimensions for the model under test.
+ */
+private class MediaStub(
+    private val mediaService: MediaServicing = MediaService(),
+) : MediaControlling {
     override val localAudioVolume: Float get() = volume
     var imageFormat = RealtimeVideoFormat(704, 1280, 24)
     override var isLocalVideo = false
@@ -2376,7 +2398,7 @@ private class MediaStub : MediaControlling {
         if (hasAudio) microphoneStartCount += 1
     }
     override suspend fun updateCameraFormat(videoFormat: RealtimeVideoFormat) {
-        MediaService(RealtimeModel.X2_1).resolveMediaSize(
+        mediaService.resolveMediaSize(
             VideoSize(videoFormat.width, videoFormat.height), RealtimeMediaSource.CAMERA,
         )
         createError?.let { throw it }
