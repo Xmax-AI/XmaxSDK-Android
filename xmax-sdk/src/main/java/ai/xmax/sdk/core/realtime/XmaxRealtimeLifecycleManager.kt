@@ -61,8 +61,8 @@ internal class XmaxRealtimeLifecycleManager(
     /**
      * The kinds of mutually coordinated media and realtime operations.
      *
-     * Generation and external-source replacements prefer the latest request; settings may queue,
-     * while other conflicting operations are rejected.
+     * Generation prefers the latest request. Settings can queue while other conflicting operations
+     * are rejected.
      */
     enum class OperationKind {
 
@@ -80,11 +80,6 @@ internal class XmaxRealtimeLifecycleManager(
          * Starts or terminates a generation task.
          */
         GENERATION,
-
-        /**
-         * Replaces external video input.
-         */
-        REPLACEMENT,
 
         /**
          * Toggles the built-in camera and can resume generation.
@@ -134,7 +129,7 @@ internal class XmaxRealtimeLifecycleManager(
         fun affects(
             kind: OperationKind,
         ): Boolean = when (this) {
-            GENERATION -> kind == OperationKind.GENERATION || kind == OperationKind.REPLACEMENT ||
+            GENERATION -> kind == OperationKind.GENERATION ||
                 kind == OperationKind.TOGGLE_CAMERA || kind == OperationKind.CONFIGURATION
             CONNECTION -> kind != OperationKind.MEDIA && kind != OperationKind.SETTING
             ALL -> true
@@ -235,41 +230,6 @@ internal class XmaxRealtimeLifecycleManager(
     ) {
 
         /**
-         * The request settings needed to resume generation after replacing input.
-         *
-         * Replacement inherits a pending request; committed conditions remain owned by GenerationManager.
-         */
-        val resumeGeneration: Boolean get() = operation.generation?.resumeGeneration == true
-
-        /**
-         * The generation context associated with this operation.
-         */
-        val requestedContext: RealtimeContext? get() = synchronized(lock) { operation.generation?.context }
-
-        /**
-         * The inherited face restoration setting, or null before a replacement request inherits it.
-         */
-        val requestedFaceRestoration: Boolean? get() = synchronized(lock) { operation.generation?.faceRestoration }
-
-        /**
-         * Retains the latest valid conditions for generation resumption.
-         *
-         * @param context Previously successful generation conditions, if available.
-         * @param faceRestoration Whether to enable face restoration through `face_replace`; defaults to
-         * false.
-         */
-        fun inheritGenerationContext(
-            context: RealtimeContext?,
-            faceRestoration: Boolean = false,
-        ) = synchronized(lock) {
-            ensureCurrent()
-            operation.generation?.let {
-                if (it.context == null) it.context = context
-                if (it.faceRestoration == null) it.faceRestoration = faceRestoration
-            }
-        }
-
-        /**
          * Replaced or terminated operations exit through coroutine cancellation rather than reporting stale
          * results as new failures.
          */
@@ -364,23 +324,19 @@ internal class XmaxRealtimeLifecycleManager(
     }
 
     /**
-     * Replaces previous generation or source-replacement requests, rejecting other conflicts; at most 16
+     * Replaces previous generation requests and rejects other conflicts. At most 16
      * settings operations are admitted.
      * Caller cancellation waits for the operation and rollback before releasing admission, preventing reuse
      * of resources still being cleaned up.
      *
      * @param kind The operation or media source kind.
      * @param failureScope The resources to terminate on failure; null requests no additional termination.
-     * @param context The conditions retained for generation or external-source replacement, if supplied.
-     * @param faceRestoration Whether to enable face restoration through `face_replace`; defaults to false.
      * @param action The operation to perform.
      * @return The operation's successful result.
      */
     suspend fun <T> run(
         kind: OperationKind,
         failureScope: TerminationScope? = defaultFailureScope(kind),
-        context: RealtimeContext? = null,
-        faceRestoration: Boolean = false,
         action: suspend (Token) -> T,
     ): T {
         val background = synchronized(lock) {
@@ -394,12 +350,9 @@ internal class XmaxRealtimeLifecycleManager(
         try {
             background?.task?.join()
             synchronized(lock) { if (active === background) active = null }
-            return if (kind == OperationKind.GENERATION || kind == OperationKind.REPLACEMENT) {
+            return if (kind == OperationKind.GENERATION) {
                 runGeneration(
-                    kind,
                     failureScope,
-                    context,
-                    faceRestoration,
                     action,
                 )
             } else {
@@ -443,18 +396,12 @@ internal class XmaxRealtimeLifecycleManager(
     /**
      * Runs the latest generation request after the replaced request and its rollback finish.
      *
-     * @param kind The operation or media source kind.
      * @param failureScope The resources to terminate on failure; null requests no additional termination.
-     * @param context The conditions retained for generation or external-source replacement, if supplied.
-     * @param faceRestoration Whether to enable face restoration through `face_replace`.
      * @param action The operation to perform.
      * @return The operation's successful result.
      */
     private suspend fun <T> runGeneration(
-        kind: OperationKind,
         failureScope: TerminationScope?,
-        context: RealtimeContext?,
-        faceRestoration: Boolean,
         action: suspend (Token) -> T,
     ): T {
         val callerContext = currentCoroutineContext()
@@ -474,10 +421,6 @@ internal class XmaxRealtimeLifecycleManager(
                 val previous = generation
                 request = GenerationRequest(
                     coroutineContext.job,
-                    if (kind == OperationKind.REPLACEMENT) previous?.context else context,
-                    if (kind == OperationKind.REPLACEMENT) previous?.faceRestoration else faceRestoration,
-                    kind == OperationKind.GENERATION || previous?.resumeGeneration == true ||
-                        state.connectionState == RealtimeConnectionState.GENERATING,
                     startup,
                 )
                 generation = request
@@ -495,7 +438,7 @@ internal class XmaxRealtimeLifecycleManager(
                 currentCoroutineContext().ensureActive()
                 if (waitingForCleanup) timing?.recordStage(null)
                 runOperation(
-                    kind,
+                    OperationKind.GENERATION,
                     failureScope,
                     request,
                     action = action,
@@ -520,7 +463,7 @@ internal class XmaxRealtimeLifecycleManager(
      *
      * @param kind The operation or media source kind.
      * @param failureScope The resources to terminate on failure; null requests no additional termination.
-     * @param request The generation request, or null when no context is attached.
+     * @param request The generation request, or null for other operations.
      * @param background Whether this is a background operation; defaults to false.
      * @param action The operation to perform.
      * @return The operation's successful result.
@@ -908,7 +851,7 @@ internal class XmaxRealtimeLifecycleManager(
     ): TerminationScope? = when (kind) {
         OperationKind.MEDIA -> TerminationScope.ALL
         OperationKind.CONNECTION -> TerminationScope.CONNECTION
-        OperationKind.GENERATION, OperationKind.REPLACEMENT, OperationKind.TOGGLE_CAMERA -> TerminationScope.GENERATION
+        OperationKind.GENERATION, OperationKind.TOGGLE_CAMERA -> TerminationScope.GENERATION
         OperationKind.CONFIGURATION, OperationKind.SETTING -> null
     }
 
@@ -968,20 +911,11 @@ internal class XmaxRealtimeLifecycleManager(
     /**
      * A generation request's cancellation handle and resource-completion barrier.
      *
-     * Pending requests retain conditions until completion; the generation manager retains
-     * successful conditions.
-     *
      * @property job The coroutine task to await or cancel.
-     * @property context Generation prompts and reference media; null reuses cached conditions after the initial request.
-     * @property faceRestoration Whether face restoration is enabled through `face_replace`.
-     * @property resumeGeneration Whether to resume generation after replacing input.
      * @property startup The shared startup budget for a public generation request, if any.
      */
     internal class GenerationRequest(
         val job: Job,
-        var context: RealtimeContext?,
-        var faceRestoration: Boolean?,
-        val resumeGeneration: Boolean,
         private val startup: RealtimeStartup?,
     ) {
 

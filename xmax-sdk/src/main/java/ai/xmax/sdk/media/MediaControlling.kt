@@ -86,11 +86,6 @@ internal interface MediaControlling : InteractionControlling {
     ): RealtimeMediaStream
 
     /**
-     * Whether the active media source supplies external frames.
-     */
-    val isExternalVideo: Boolean
-
-    /**
      * Whether local video is decoded and uploaded through RTC.
      */
     val isLocalVideo: Boolean get() = false
@@ -243,19 +238,6 @@ internal interface MediaControlling : InteractionControlling {
      * Unbinds external video and preview without releasing your app's capture resources.
      */
     suspend fun stopExternalVideoStream()
-
-    /**
-     * Replaces external input without destroying the engine; old frame delivery is detached before source
-     * preparation.
-     *
-     * @param videoFormat Desired processed dimensions, frame rate, and uplink encoding settings;
-     * null uses the replacement source format. Submitted pixels retain original source dimensions.
-     * @param targetSource The suspending callback preparing and returning the replacement source.
-     */
-    suspend fun replaceExternalVideoStream(
-        videoFormat: RealtimeVideoFormat?,
-        targetSource: suspend () -> RealtimeExternalVideoSource,
-    ): RealtimeMediaStream
 
     /**
      * Stops the local file video stream.

@@ -142,7 +142,7 @@ class XmaxRealtimeLifecycleManagerTest {
 
     @Test
     fun `foreground operations preempt adaptive configuration without generation cleanup`() = runTest {
-        for (kind in listOf(OperationKind.GENERATION, OperationKind.REPLACEMENT, OperationKind.MEDIA, OperationKind.SETTING)) {
+        for (kind in listOf(OperationKind.GENERATION, OperationKind.MEDIA, OperationKind.SETTING)) {
             val dispatcher = StandardTestDispatcher(testScheduler)
             var cleanups = 0
             val coordinator = XmaxRealtimeLifecycleManager(RealtimeCallbacks(dispatcher), dispatcher) { cleanups++ }

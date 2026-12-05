@@ -16,8 +16,8 @@ import android.net.Uri
 /**
  * An interface for local media, realtime connections, and video generation.
  *
- * Each manager owns one local media source at a time. Disconnect before creating or stopping local media.
- * Use [replaceExternalVideoStream] for external source replacement.
+ * Each manager owns one local media source at a time. Use [stopGeneration] before creating a new
+ * source in an open room. Disconnect before stopping local media separately.
  * Generation requests prefer the latest call; XmaxSDK cancels old requests and waits for rollback without
  * requiring app-side serialization.
  * [disconnect] and [close] cancel affected pending operations and wait for cleanup.
@@ -433,28 +433,6 @@ public interface XmaxRealtimeManaging {
      * Unbinds external video and preview without releasing your app's capture resources.
      */
     public suspend fun stopExternalVideoStream()
-
-    /**
-     * Replaces external video input, stopping the old task and frame delivery before [targetSource] prepares
-     * the new source.
-     * The callback runs on the caller's dispatcher with cancellation owned by the SDK operation; your app
-     * still owns the capture device or player.
-     * An active or pending generation restarts with retained conditions; preview-only replacement does not
-     * start generation.
-     * Compatible audio/video formats retain the room; changed formats reconnect while reusing the manager and
-     * RTC engine.
-     * The latest replacement wins; old requests end with CancellationException. Failure does not restore the
-     * old task.
-     *
-     * @param videoFormat Desired processed dimensions, frame rate, and uplink encoding settings;
-     * null uses the replacement source format. Submitted pixels retain original source dimensions.
-     * @param targetSource The suspending callback preparing and returning the replacement source.
-     * @return The replacement local stream and any available remote result stream.
-     */
-    public suspend fun replaceExternalVideoStream(
-        videoFormat: RealtimeVideoFormat? = null,
-        targetSource: suspend () -> RealtimeExternalVideoSource,
-    ): RealtimeStreamReplacement
 
     /**
      * Stops the local file video stream.

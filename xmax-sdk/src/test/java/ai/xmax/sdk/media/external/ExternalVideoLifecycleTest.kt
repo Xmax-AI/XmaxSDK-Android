@@ -1,5 +1,5 @@
 //
-//  ExternalVideoReplacementTest.kt
+//  ExternalVideoLifecycleTest.kt
 //  XmaxSDK
 //  Repo: https://github.com/Xmax-AI/XmaxSDK-Android
 //
@@ -26,15 +26,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /**
- * 使用真实媒体控制器验证替换顺序、引擎归属和过期输入隔离。
+ * Verifies external media binding lifetimes with the production media controller.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class ExternalVideoReplacementTest {
+class ExternalVideoLifecycleTest {
 
     /**
-     * 换源先解绑旧 sink，不重建引擎；准备失败仍可重试，最终清理只销毁一次。
+     * Verifies stopping an external source invalidates its sink before creating the next stream.
      */
-    @Test fun replacementKeepsRtcUninitializedAndInvalidatesOldInput() = runTest {
+    @Test fun stoppingExternalVideoInvalidatesPreviousSink() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val service = MediaService()
         val frames = mutableListOf<VideoFrame>()
@@ -48,23 +48,16 @@ class ExternalVideoReplacementTest {
             val source = Source()
             controller.createExternalVideoStream(source, null)
             val oldSink = checkNotNull(source.sink)
-            val next = Source()
-            val stream = controller.replaceExternalVideoStream(null) {
-                assertEquals(1, source.stops)
-                assertFalse(oldSink.isRequestingFrames)
-                next
-            }
+            controller.stopExternalVideoStream()
+            assertEquals(1, source.stops)
+            assertFalse(oldSink.isRequestingFrames)
+
+            val stream = controller.createExternalVideoStream(Source(), null)
             assertTrue(controller.owns(stream))
             oldSink.pushVideo(ByteArray(1080 * 1920 * 4), 1)
             oldSink.reportError(IllegalStateException("late"))
             assertTrue(frames.isEmpty())
             assertTrue(errors.isEmpty())
-            assertTrue(runCatching {
-                controller.replaceExternalVideoStream(null) { error("failed media preparation") }
-            }.isFailure)
-            assertNull(controller.currentTrack)
-            assertTrue(controller.isExternalVideo)
-            controller.replaceExternalVideoStream(null) { Source() }
         } finally {
             controller.stopLocalStream()
             Dispatchers.resetMain()

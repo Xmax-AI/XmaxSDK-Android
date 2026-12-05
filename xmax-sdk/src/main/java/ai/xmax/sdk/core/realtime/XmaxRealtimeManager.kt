@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -601,107 +600,6 @@ internal class XmaxRealtimeManager(
     override suspend fun stopExternalVideoStream() { mediaOperation { it.stopExternalVideoStream() } }
 
     /**
-     * Replaces the external video source and resumes any active or pending generation request.
-     *
-     * Compatible media formats reuse the RTC connection; changed formats reconnect with the retained
-     * generation conditions. Replacing a preview-only source does not start generation.
-     *
-     * @param videoFormat Desired processed dimensions, frame rate, and uplink encoding settings;
-     * null uses the replacement source format. Submitted pixels retain original source dimensions.
-     * @param targetSource The suspending callback preparing and returning the replacement source.
-     * @return The replacement local stream and any available remote result stream.
-     */
-    override suspend fun replaceExternalVideoStream(
-        videoFormat: RealtimeVideoFormat?,
-        targetSource: suspend () -> RealtimeExternalVideoSource,
-    ): RealtimeStreamReplacement {
-        // Preserve the caller's dispatcher; cancellation is owned by this SDK replacement operation.
-        val preparationContext = currentCoroutineContext().minusKey(Job)
-
-        return execute(OperationKind.REPLACEMENT) { token ->
-            // Validate input and retain generation conditions for cancellation takeover or reconnection.
-            if (!mediaController.isExternalVideo) {
-                throw invalid("The current local media source is not an external video")
-            }
-
-            token.inheritGenerationContext(
-                generationManager.cachedContext,
-                generationManager.cachedFaceRestoration,
-            )
-            token.setFailureScope(TerminationScope.CONNECTION)
-
-            // Stop the old task while retaining the room; the new media format determines whether reconnection is necessary.
-            generationManager.stop(currentState.taskId.orEmpty())
-
-            token.commit(
-                RealtimeState(
-                    if (connectionManager.currentSessionId.isNotEmpty()) {
-                        RealtimeConnectionState.CONNECTED
-                    } else {
-                        RealtimeConnectionState.READY
-                    },
-                    sessionId = connectionManager.currentSessionId.takeIf(String::isNotEmpty),
-                ),
-            )
-
-            // Unbind old frames before asking your app to switch its player and return the new source.
-            val local = mediaController.replaceExternalVideoStream(videoFormat) {
-                withContext(preparationContext) {
-                    targetSource()
-                }.also {
-                    token.ensureCurrent()
-                }
-            }
-
-            token.ensureCurrent()
-
-            // Compatible media formats reuse the room; changed formats reconnect while retaining the engine and generation conditions.
-            val format = checkNotNull(local.videoTrack?.videoFormat)
-
-            if (
-                connectionManager.currentSessionId.isNotEmpty() &&
-                !connectionManager.acceptsInput(
-                    format,
-                    mediaController.hasAudio,
-                )
-            ) {
-                connectionManager.disconnect()
-                token.ensureCurrent()
-                token.commit(RealtimeState(RealtimeConnectionState.READY))
-            }
-
-            // A preview-only replacement returns a local stream without starting generation.
-            if (!token.resumeGeneration) {
-                return@execute RealtimeStreamReplacement(
-                    local,
-                    null,
-                )
-            }
-
-            // Resume an existing or pending generation request with its retained prompt and references.
-            val remote = connectionManager.currentRemoteStream
-                ?: performConnect(
-                    token,
-                    local,
-                    resetGeneration = false,
-                )
-
-            timing.measure {
-                performStartGeneration(
-                    token,
-                    token.requestedContext,
-                    token.requestedFaceRestoration ?: generationManager.cachedFaceRestoration,
-                )
-            }
-
-            RealtimeStreamReplacement(
-                local,
-                remote,
-            )
-        }
-    }
-
-    /**
      * Stops the local camera stream.
      *
      * Disconnect realtime first. Other source types are left unchanged.
@@ -725,8 +623,8 @@ internal class XmaxRealtimeManager(
     /**
      * Creates or stops local media and publishes the resulting preview state.
      *
-     * Local media changes require disconnection. Camera readiness is updated after the first valid preview
-     * frame; failures after media changes release the affected realtime resources.
+     * Creating a stream in an idle room replaces its local input. Camera readiness is updated after the
+     * first valid preview frame. Failures release the affected realtime resources.
      *
      * @param sourceRemoteAudioVolume The new source's default remote volume, or null to retain the current
      * setting.
@@ -898,7 +796,6 @@ internal class XmaxRealtimeManager(
      *
      * @param token The validity token for the connection operation.
      * @param localStream The active local stream created by this manager.
-     * @param resetGeneration Whether to clear cached generation conditions; defaults to true.
      * @param completesOperation Whether to complete the operation when connected or leave it active for
      * generation startup.
      * @return The remote media stream for the session.
@@ -906,7 +803,6 @@ internal class XmaxRealtimeManager(
     private suspend fun performConnect(
         token: XmaxRealtimeLifecycleManager.Token,
         localStream: RealtimeMediaStream,
-        resetGeneration: Boolean = true,
         completesOperation: Boolean = false,
     ): RealtimeMediaStream {
         ensureLocalMediaCanChange()
@@ -917,7 +813,7 @@ internal class XmaxRealtimeManager(
         token.commit(RealtimeState(RealtimeConnectionState.CONNECTING))
 
         try {
-            if (resetGeneration) generationManager.reset()
+            generationManager.reset()
             val publishLocalMedia = mediaController.networkVideoReference == null
             val remote = connectionManager.connect(
                 configuration.requestedModelId,
@@ -984,10 +880,7 @@ internal class XmaxRealtimeManager(
         context: RealtimeContext?,
         faceRestoration: Boolean,
     ) {
-        executeGeneration(
-            context,
-            faceRestoration,
-        ) { token ->
+        executeGeneration { token ->
             performStartGeneration(
                 token,
                 context,
@@ -1014,10 +907,7 @@ internal class XmaxRealtimeManager(
         context: RealtimeContext?,
         faceRestoration: Boolean,
     ): RealtimeMediaStream =
-        executeGeneration(
-            context,
-            faceRestoration,
-        ) { token ->
+        executeGeneration { token ->
             if (!mediaController.owns(localStream)) throw invalid("The local stream must be created and started by this realtime manager")
 
             val remote = if (connectionManager.currentSessionId.isNotEmpty()) {
@@ -1055,22 +945,16 @@ internal class XmaxRealtimeManager(
     /**
      * Applies the shared startup deadline to either public generation entry point.
      *
-     * @param context The requested generation conditions.
-     * @param faceRestoration Whether to restore the original face.
      * @param action The startup operation receiving its lifecycle token.
      * @return The result of the generation request.
      */
     private suspend fun <T> executeGeneration(
-        context: RealtimeContext?,
-        faceRestoration: Boolean,
         action: suspend (XmaxRealtimeLifecycleManager.Token) -> T,
     ): T =
         lifecycleManager.runWithStartupTimeout(timing) {
             execute(
                 OperationKind.GENERATION,
-                context,
-                faceRestoration,
-                action,
+                action = action,
             )
         }
 
@@ -1273,23 +1157,17 @@ internal class XmaxRealtimeManager(
      * Runs a realtime operation with lifecycle admission, failure cleanup, and SDK error reporting.
      *
      * @param kind The kind of realtime operation.
-     * @param context The conditions retained for generation or external-source replacement, if applicable.
-     * @param faceRestoration Whether to restore the original face for a generation request.
      * @param action The operation receiving the current validity token.
      * @return The operation's successful result.
      */
     private suspend fun <T> execute(
         kind: OperationKind,
-        context: RealtimeContext? = null,
-        faceRestoration: Boolean = false,
         action: suspend (XmaxRealtimeLifecycleManager.Token) -> T,
     ): T {
         invalidateQualitySamples()
         return lifecycleManager.run(
             kind,
             failureScope = null,
-            context = context,
-            faceRestoration = faceRestoration,
         ) { token ->
             try {
                 action(token)

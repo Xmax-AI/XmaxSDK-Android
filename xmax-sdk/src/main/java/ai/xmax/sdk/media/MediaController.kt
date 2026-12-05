@@ -157,12 +157,6 @@ internal class MediaController(
     }
 
     /**
-     * Whether the active media source supplies external frames.
-     */
-    override val isExternalVideo: Boolean
-        get() = synchronized(stateLock) { activeSource == LocalMediaKind.EXTERNAL }
-
-    /**
      * Sets the camera preview readiness listener; null unregisters it.
      *
      * @param listener The event listener, or null to unregister it.
@@ -412,29 +406,6 @@ internal class MediaController(
      * Unbinds external video and preview without releasing your app's capture resources.
      */
     override suspend fun stopExternalVideoStream() { stopSource(LocalMediaKind.EXTERNAL) }
-
-    /**
-     * Replacement retains the engine and source kind on failure so retries or final cleanup can still release
-     * the correct resources.
-     *
-     * @param videoFormat Desired processed dimensions, frame rate, and uplink encoding settings;
-     * null uses the replacement source format. Submitted pixels retain original source dimensions.
-     * @param targetSource The suspending callback preparing and returning the replacement source.
-     */
-    override suspend fun replaceExternalVideoStream(
-        videoFormat: RealtimeVideoFormat?,
-        targetSource: suspend () -> RealtimeExternalVideoSource,
-    ): RealtimeMediaStream = operationMutex.withLock {
-        check(isExternalVideo) { "The current local media source is not an external video" }
-        val controller = checkNotNull(externalController)
-        controller.stop()
-        val source = targetSource()
-        currentCoroutineContext().ensureActive()
-        controller.create(
-            source,
-            videoFormat,
-        )
-    }
 
     /**
      * Stops the local file video stream.
