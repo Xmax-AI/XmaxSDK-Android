@@ -71,7 +71,7 @@ public enum class RealtimeModel(
      * them into the closest model canvas.
      */
     public val supportedVideoFormats: List<RealtimeVideoFormat>
-        get() = cameraSizes.values.map(::cameraVideoFormat)
+        get() = cameraSizes.values.map(::cameraFormat)
 
     /**
      * The minimum local media and uplink pixel area.
@@ -94,7 +94,7 @@ public enum class RealtimeModel(
     /**
      * The recommended portrait format or the first supported format when no portrait is available.
      */
-    public val defaultCameraVideoFormat: RealtimeVideoFormat
+    public val defaultCameraFormat: RealtimeVideoFormat
         get() {
             val formats = supportedVideoFormats
             return formats.firstOrNull { it.width < it.height }
@@ -108,14 +108,14 @@ public enum class RealtimeModel(
      * @return The corresponding output dimensions with the model's default frame rate.
      * @throws XmaxError If the model does not support the requested ratio.
      */
-    internal fun resolveCameraVideoFormat(
+    internal fun resolveCameraFormat(
         ratio: RealtimeCameraRatio,
     ): RealtimeVideoFormat {
         val size = cameraSizes[ratio] ?: throw XmaxError(
             XmaxErrorCode.INVALID_CONFIGURATION,
             "Model $id does not support camera ratio $ratio",
         )
-        return cameraVideoFormat(size)
+        return cameraFormat(size)
     }
 
     /**
@@ -124,7 +124,7 @@ public enum class RealtimeModel(
      * @param size The model-supported camera dimensions.
      * @return The camera output format with default frame rate and encoding settings.
      */
-    private fun cameraVideoFormat(
+    private fun cameraFormat(
         size: VideoSize,
     ): RealtimeVideoFormat = RealtimeVideoFormat(
         width = size.width,

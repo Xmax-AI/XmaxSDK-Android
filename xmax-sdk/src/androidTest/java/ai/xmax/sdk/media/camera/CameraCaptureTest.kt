@@ -120,7 +120,7 @@ class CameraCaptureTest {
         )
         try {
             controller.setPreviewReadyListener { previewReady.complete(Unit) }
-            val format = RealtimeModel.X2_1_FLASH.defaultCameraVideoFormat
+            val format = RealtimeModel.X2_1_FLASH.defaultCameraFormat
             val cameras = MediaDevices.listCameraDevices(context)
             val front = cameras.first { it.position == CameraPosition.FRONT }
             val stream = controller.createLocalCameraStream(

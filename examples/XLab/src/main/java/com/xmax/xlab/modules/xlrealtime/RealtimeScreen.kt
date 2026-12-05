@@ -376,7 +376,7 @@ public fun RealtimeScreen(
     var cameraFormatJob by remember(realtimeManager) { mutableStateOf<Job?>(null) }
     var cameraRotationJob by remember(realtimeManager) { mutableStateOf<Job?>(null) }
     var cameraRotation by remember(realtimeManager) { mutableStateOf(RealtimeCameraRotation.ROTATION_0) }
-    var cameraVideoFormat by remember(realtimeManager) { mutableStateOf(realtimeManager.currentCameraFormat) }
+    var cameraFormat by remember(realtimeManager) { mutableStateOf(realtimeManager.currentCameraFormat) }
     var isCameraFormatMenuVisible by remember { mutableStateOf(false) }
     var localAudioVolumeJob by remember(realtimeManager) { mutableStateOf<Job?>(null) }
     var remoteAudioVolumeJob by remember(realtimeManager) { mutableStateOf<Job?>(null) }
@@ -517,7 +517,7 @@ public fun RealtimeScreen(
             }
             realtimeManager.setStateListener { state ->
                 qualityConnectionState = state.connectionState
-                cameraVideoFormat = realtimeManager.currentCameraFormat
+                cameraFormat = realtimeManager.currentCameraFormat
                 refreshQualityLevels()
                 if (state.connectionState != RealtimeConnectionState.GENERATING) {
                     qualityAdjustmentJob?.cancel()
@@ -1137,7 +1137,7 @@ public fun RealtimeScreen(
                 sourceImageUploading = sourceImageUploadState == ReferenceUploadState.UPLOADING,
                 isSuspendedForBackground = isSuspendedForBackground,
                 cameraBlur = cameraBlur,
-                cameraVideoFormat = cameraVideoFormat,
+                cameraFormat = cameraFormat,
                 isLandscape = isLandscape,
                 alignment = alignmentRun,
             )
@@ -1311,7 +1311,7 @@ public fun RealtimeScreen(
                             containerColor = Color(0xFF1C1C1E),
                         ) {
                             val model = realtimeManager.configuration.model
-                            val currentRatio = cameraVideoFormat?.let(::cameraRatio)
+                            val currentRatio = cameraFormat?.let(::cameraRatio)
                             model.supportedVideoFormats.mapNotNull(::cameraRatio).forEach { ratio ->
                                 val selected = ratio == currentRatio
                                 DropdownMenuItem(
@@ -1325,7 +1325,7 @@ public fun RealtimeScreen(
                                                 try {
                                                     realtimeOperationMutex.withLock {
                                                         realtimeManager.updateCameraFormat(videoFormat = ratio)
-                                                        cameraVideoFormat = realtimeManager.currentCameraFormat
+                                                        cameraFormat = realtimeManager.currentCameraFormat
                                                     }
                                                 } catch (error: CancellationException) {
                                                     throw error
@@ -1556,7 +1556,7 @@ private fun MediaCanvas(
     sourceImageUploading: Boolean,
     isSuspendedForBackground: Boolean,
     cameraBlur: Float,
-    cameraVideoFormat: RealtimeVideoFormat?,
+    cameraFormat: RealtimeVideoFormat?,
     isLandscape: Boolean,
     alignment: FrameAlignmentFrames?,
 ) {
@@ -1569,7 +1569,7 @@ private fun MediaCanvas(
     }
     val contentMode = when {
         isLandscape || source !is RealtimeSource.Camera -> VideoContentMode.FIT
-        else -> when (cameraVideoFormat?.let { it.width to it.height }) {
+        else -> when (cameraFormat?.let { it.width to it.height }) {
             1080 to 1920, 704 to 1280 -> VideoContentMode.FILL
             else -> VideoContentMode.FIT
         }

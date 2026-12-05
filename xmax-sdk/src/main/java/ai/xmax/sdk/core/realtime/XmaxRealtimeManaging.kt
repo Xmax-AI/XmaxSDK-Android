@@ -281,7 +281,7 @@ public interface XmaxRealtimeManaging {
         mirror: Boolean? = null,
         warmupMs: Long = 0L,
     ): RealtimeMediaStream = createLocalCameraStream(
-        videoFormat = configuration.model.resolveCameraVideoFormat(videoFormat),
+        videoFormat = configuration.model.resolveCameraFormat(videoFormat),
         camera = camera,
         microphone = microphone,
         rotation = rotation,
@@ -310,7 +310,7 @@ public interface XmaxRealtimeManaging {
      * @throws XmaxError If the options, permissions, selected device, or camera startup prevent creation.
      */
     public suspend fun createLocalCameraStream(
-        videoFormat: RealtimeVideoFormat = configuration.model.defaultCameraVideoFormat,
+        videoFormat: RealtimeVideoFormat = configuration.model.defaultCameraFormat,
         camera: RealtimeCamera? = null,
         microphone: RealtimeMicrophone = RealtimeMicrophone.Disabled,
         rotation: RealtimeCameraRotation = RealtimeCameraRotation.ROTATION_0,

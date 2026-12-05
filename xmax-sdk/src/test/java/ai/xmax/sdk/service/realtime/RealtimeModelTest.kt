@@ -48,7 +48,7 @@ public class RealtimeModelTest {
             ),
             x21.supportedVideoFormats.map { VideoSize(it.width, it.height) },
         )
-        assertEquals(RealtimeVideoFormat(1080, 1920, 30), x21.defaultCameraVideoFormat)
+        assertEquals(RealtimeVideoFormat(1080, 1920, 30), x21.defaultCameraFormat)
         assertEquals(2_100_000, x21.maximumInputPixels)
 
         val flash = RealtimeModel.X2_1_FLASH
@@ -62,13 +62,13 @@ public class RealtimeModelTest {
             ),
             flash.supportedVideoFormats.map { VideoSize(it.width, it.height) },
         )
-        assertEquals(RealtimeVideoFormat(704, 1280, 30), flash.defaultCameraVideoFormat)
+        assertEquals(RealtimeVideoFormat(704, 1280, 30), flash.defaultCameraFormat)
         assertEquals(921_600, flash.maximumInputPixels)
 
         for (model in RealtimeModel.entries) {
             assertEquals(30, model.defaultFrameRate)
             assertTrue(model.supportedVideoFormats.all { it.fps == model.defaultFrameRate })
-            assertTrue(model.defaultCameraVideoFormat in model.supportedVideoFormats)
+            assertTrue(model.defaultCameraFormat in model.supportedVideoFormats)
             assertEquals(200_000, model.minimumInputPixels)
             assertEquals(32, model.inputSizeAlignment)
             assertTrue(model.supportedVideoFormats.all {

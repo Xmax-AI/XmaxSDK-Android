@@ -67,7 +67,7 @@ class MediaServiceTest {
         RealtimeModel.entries.forEach { model ->
             val service = MediaService(model)
             model.supportedVideoFormats.map { VideoSize(it.width, it.height) }.forEach { assertEquals(it, service.resolveMediaSize(it, RealtimeMediaSource.CAMERA)) }
-            val format = model.defaultCameraVideoFormat
+            val format = model.defaultCameraFormat
             assertEquals(VideoSize(format.width, format.height), service.resolveMediaSize(VideoSize(format.width, format.height), RealtimeMediaSource.CAMERA))
             listOf(VideoSize(832, 1472), VideoSize(1920, 1024), VideoSize(1024, 1920), VideoSize(512, 960),
                 VideoSize(2048, 3840), VideoSize(1120, 1120), VideoSize(0, 1920)).forEach { size ->

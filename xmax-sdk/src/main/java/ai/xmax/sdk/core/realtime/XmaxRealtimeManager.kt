@@ -460,7 +460,7 @@ internal class XmaxRealtimeManager(
         videoFormat: RealtimeCameraRatio,
     ) {
         updateCameraFormat { current ->
-            val target = configuration.model.resolveCameraVideoFormat(videoFormat)
+            val target = configuration.model.resolveCameraFormat(videoFormat)
             current.copy(
                 width = target.width,
                 height = target.height,

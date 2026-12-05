@@ -75,7 +75,7 @@ class CameraControllerTest {
     fun `negative warmup fails before opening the camera`() = runTest {
         val camera = FakeCameraCapture()
         val controller = cameraController(camera = camera)
-        val videoFormat = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val videoFormat = RealtimeModel.X2_1.defaultCameraFormat
         val error = runCatching {
             controller.createLocalCameraStream(
                 videoFormat = videoFormat,
@@ -115,7 +115,7 @@ class CameraControllerTest {
         val media = MediaController(controller)
 
         media.createLocalCameraStream(
-            RealtimeModel.X2_1.defaultCameraVideoFormat,
+            RealtimeModel.X2_1.defaultCameraFormat,
             RealtimeCamera.Position(CameraPosition.FRONT),
             RealtimeMicrophone.SystemDefault,
             RealtimeCameraRotation.ROTATION_0,
@@ -143,7 +143,7 @@ class CameraControllerTest {
         val camera = FakeCameraCapture()
         val submittedFrames = mutableListOf<VideoFrame>()
         val controller = cameraController(camera = camera, videoListener = submittedFrames::add)
-        val initial = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val initial = RealtimeModel.X2_1.defaultCameraFormat
         val stream = controller.createLocalCameraStream(initial, RealtimeCamera.Position(CameraPosition.FRONT))
         val track = requireNotNull(stream.videoTrack)
         val binding = VideoRenderRegistry.binding(track)
@@ -171,7 +171,7 @@ class CameraControllerTest {
     fun `orientation correction is set in place and retained across capture restarts`() = runTest {
         val camera = FakeCameraCapture()
         val controller = cameraController(camera = camera)
-        val format = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val format = RealtimeModel.X2_1.defaultCameraFormat
         val stream = controller.createLocalCameraStream(
             format,
             RealtimeCamera.Position(CameraPosition.FRONT),
@@ -213,7 +213,7 @@ class CameraControllerTest {
     fun `failed format replacement restores the previous camera and track`() = runTest {
         val camera = FakeCameraCapture()
         val controller = cameraController(camera = camera)
-        val initial = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val initial = RealtimeModel.X2_1.defaultCameraFormat
         val track = requireNotNull(controller.createLocalCameraStream(initial, RealtimeCamera.Position(CameraPosition.FRONT)).videoTrack)
         val updated = initial.copy(width = 1920, height = 1080)
         val failure = XmaxError(XmaxErrorCode.MEDIA_ERROR, "Camera format failed")
@@ -230,7 +230,7 @@ class CameraControllerTest {
     fun `explicit camera retains its track output and rotation across failed and successful switches`() = runTest {
         val camera = FakeCameraCapture()
         val controller = cameraController(camera = camera)
-        val format = RealtimeModel.X2_1.defaultCameraVideoFormat
+        val format = RealtimeModel.X2_1.defaultCameraFormat
         val track = requireNotNull(controller.createLocalCameraStream(
             videoFormat = format,
             selection = RealtimeCamera.Device("usb"),
@@ -259,7 +259,7 @@ class CameraControllerTest {
         val microphone = FakeMicrophoneCapture()
         val controller = cameraController(microphone = microphone)
         controller.createLocalCameraStream(
-            videoFormat = RealtimeModel.X2_1.defaultCameraVideoFormat,
+            videoFormat = RealtimeModel.X2_1.defaultCameraFormat,
             selection = RealtimeCamera.Position(CameraPosition.FRONT),
             microphone = RealtimeMicrophone.Device("headset"),
             rotation = RealtimeCameraRotation.ROTATION_0,
@@ -305,7 +305,7 @@ class CameraControllerTest {
         val controller = cameraController(camera = camera, videoListener = delivered::add)
         val operation = launch {
             controller.createLocalCameraStream(
-                RealtimeModel.X2_1.defaultCameraVideoFormat,
+                RealtimeModel.X2_1.defaultCameraFormat,
                 RealtimeCamera.Position(CameraPosition.FRONT),
             )
         }
@@ -327,7 +327,7 @@ class CameraControllerTest {
         val camera = FakeCameraCapture()
         val controller = cameraController(camera = camera, microphone = microphone)
         val track = requireNotNull(controller.createLocalCameraStream(
-            RealtimeModel.X2_1.defaultCameraVideoFormat,
+            RealtimeModel.X2_1.defaultCameraFormat,
             RealtimeCamera.Position(CameraPosition.FRONT),
             microphone = RealtimeMicrophone.SystemDefault,
         ).videoTrack)
