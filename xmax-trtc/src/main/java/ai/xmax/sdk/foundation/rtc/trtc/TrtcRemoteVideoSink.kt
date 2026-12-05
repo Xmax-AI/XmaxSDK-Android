@@ -14,6 +14,7 @@ import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.media.video.NativeYuv420Converter
+import ai.xmax.sdk.render.video.drawRealtimeVideoFrame
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -271,9 +272,7 @@ internal class TrtcRemoteVideoSink {
         bitmap: Bitmap,
         paint: Paint,
     ) {
-        // Texture teardown can race the decoder worker.
-        val canvas = runCatching { target.view.lockCanvas() }.getOrNull() ?: return
-        try {
+        target.view.drawRealtimeVideoFrame { canvas ->
             val horizontal = canvas.width.toFloat() / frame.displayWidth
             val vertical = canvas.height.toFloat() / frame.displayHeight
             val scale = if (target.mode == VideoContentMode.FILL) maxOf(horizontal, vertical) else minOf(horizontal, vertical)
@@ -282,8 +281,6 @@ internal class TrtcRemoteVideoSink {
             canvas.rotate(frame.rotationDegrees.toFloat())
             canvas.scale(scale, scale)
             canvas.drawBitmap(bitmap, -frame.width / 2f, -frame.height / 2f, paint)
-        } finally {
-            runCatching { target.view.unlockCanvasAndPost(canvas) }
         }
     }
 }

@@ -17,7 +17,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
-import android.view.TextureView
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +37,7 @@ internal class ProcessedResultPreview(
     /**
      * The overlay that becomes visible after the first processed frame is drawn.
      */
-    val view = TextureView(context).apply {
+    val view = FrameReportingTextureView(context).apply {
         isOpaque = false
         alpha = 0f
     }
@@ -138,44 +137,38 @@ internal class ProcessedResultPreview(
         bitmap: Bitmap,
         rotation: Int,
         paint: Paint,
-    ): Boolean = runCatching {
-        val canvas = view.lockCanvas() ?: return false
-        try {
-            canvas.drawColor(Color.BLACK)
-            val swapsDimensions = rotation == 90 || rotation == 270
-            val width = if (swapsDimensions) bitmap.height else bitmap.width
-            val height = if (swapsDimensions) bitmap.width else bitmap.height
-            val sx = canvas.width.toFloat() / width
-            val sy = canvas.height.toFloat() / height
-            val scale = if (contentMode == VideoContentMode.FIT) minOf(
-                sx,
-                sy,
-            ) else maxOf(
-                sx,
-                sy,
-            )
-            val save = canvas.save()
-            canvas.translate(
-                canvas.width / 2f,
-                canvas.height / 2f,
-            )
-            canvas.scale(
-                scale,
-                scale,
-            )
-            canvas.rotate(rotation.toFloat())
-            canvas.drawBitmap(
-                bitmap,
-                -bitmap.width / 2f,
-                -bitmap.height / 2f,
-                paint,
-            )
-            canvas.restoreToCount(save)
-        } finally {
-            view.unlockCanvasAndPost(canvas)
-        }
-        true
-    }.getOrDefault(false)
+    ): Boolean = view.drawFrame { canvas ->
+        canvas.drawColor(Color.BLACK)
+        val swapsDimensions = rotation == 90 || rotation == 270
+        val width = if (swapsDimensions) bitmap.height else bitmap.width
+        val height = if (swapsDimensions) bitmap.width else bitmap.height
+        val sx = canvas.width.toFloat() / width
+        val sy = canvas.height.toFloat() / height
+        val scale = if (contentMode == VideoContentMode.FIT) minOf(
+            sx,
+            sy,
+        ) else maxOf(
+            sx,
+            sy,
+        )
+        val save = canvas.save()
+        canvas.translate(
+            canvas.width / 2f,
+            canvas.height / 2f,
+        )
+        canvas.scale(
+            scale,
+            scale,
+        )
+        canvas.rotate(rotation.toFloat())
+        canvas.drawBitmap(
+            bitmap,
+            -bitmap.width / 2f,
+            -bitmap.height / 2f,
+            paint,
+        )
+        canvas.restoreToCount(save)
+    }
 
     /**
      * Stops consuming frames and releases the renderer's queued work.

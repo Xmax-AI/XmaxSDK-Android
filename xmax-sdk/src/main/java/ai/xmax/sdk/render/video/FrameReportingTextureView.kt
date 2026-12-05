@@ -11,9 +11,22 @@
 package ai.xmax.sdk.render.video
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.SurfaceTexture
 import android.os.Build
 import android.view.TextureView
+import androidx.annotation.RestrictTo
+
+/**
+ * Draws a software video frame on an SDK-owned preview texture.
+ *
+ * @param draw The operation that paints the locked canvas.
+ * @return True if the preview posted the frame.
+ */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public fun TextureView.drawRealtimeVideoFrame(
+    draw: (Canvas) -> Unit,
+): Boolean = (this as? FrameReportingTextureView)?.drawFrame(draw) ?: false
 
 /**
  * Observes presentation without replacing the RTC renderer's surface lifecycle callbacks.
@@ -23,6 +36,11 @@ import android.view.TextureView
 internal class FrameReportingTextureView(
     context: Context,
 ) : TextureView(context) {
+
+    /**
+     * The software renderer tied to this view's texture lifecycle.
+     */
+    private val softwareCanvas = SoftwareVideoCanvas()
 
     /**
      * The frame presentation callback.
@@ -74,6 +92,7 @@ internal class FrameReportingTextureView(
                     width: Int,
                     height: Int,
                 ) {
+                    softwareCanvas.attach(surface)
                     rendererListener?.onSurfaceTextureAvailable(
                         surface,
                         width,
@@ -112,7 +131,8 @@ internal class FrameReportingTextureView(
                     removeCallbacks(frameCheck)
                     frameCheckPending = false
                     hasDisplayedFrame = false
-                    return rendererListener?.onSurfaceTextureDestroyed(surface) ?: true
+                    val releaseTexture = rendererListener?.onSurfaceTextureDestroyed(surface) ?: true
+                    return softwareCanvas.detach(surface, releaseTexture)
                 }
 
                 /**
@@ -132,6 +152,16 @@ internal class FrameReportingTextureView(
             },
         )
     }
+
+    /**
+     * Presents a frame from a software renderer.
+     *
+     * @param draw The operation that paints the preview frame.
+     * @return True if the frame was posted.
+     */
+    fun drawFrame(
+        draw: (Canvas) -> Unit,
+    ): Boolean = softwareCanvas.draw(draw)
 
     /**
      * Sets the preview texture lifecycle listener.
