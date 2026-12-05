@@ -146,6 +146,21 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
+     * Sets the listener for local video frames identified by Agora's generation metadata.
+     *
+     * The callback receives an owned I420 frame from before encoding. Match its task ID and frame ID
+     * with those from [setRemoteMediaFrameListener]. Each listener has its own delivery queue.
+     * Local output is available for Agora generation tasks with video uploaded by the SDK. Frames
+     * are delivered when Agora's video and metadata callbacks can be matched.
+     * Registration survives close.
+     *
+     * @param listener The local video packet handler, or null to unregister it.
+     */
+    public suspend fun setLocalMediaFrameListener(
+        listener: RealtimeMediaFrameListener?,
+    )
+
+    /**
      * Sets serialized remote audio/video output without changing playback or volume.
      *
      * Owned PCM16 and I420 packets share a stream identity and presentation timeline. Callbacks run
@@ -153,6 +168,7 @@ public interface XmaxRealtimeManaging {
      * 256 packets or 32 MiB; discarded output marks the next packet of that track discontinuous.
      * Removing the listener or changing streams invalidates queued events; an executing callback may
      * finish. Registration survives close. A video view binding is not required.
+     * Agora video packets expose the task and input frame IDs when supplied in the result SEI.
      *
      * @param listener The audio/video packet handler, or null to stop output.
      */

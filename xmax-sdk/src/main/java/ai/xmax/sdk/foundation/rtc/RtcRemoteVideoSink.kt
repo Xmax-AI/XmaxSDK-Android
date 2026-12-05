@@ -11,6 +11,7 @@
 package ai.xmax.sdk.foundation.rtc
 
 import ai.xmax.sdk.RealtimeVideoFrame
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import androidx.annotation.RestrictTo
 
 /**
@@ -82,4 +83,11 @@ public interface RtcRemoteVideoFrame {
      * @return A remote frame with independently owned pixels.
      */
     fun copy(): RealtimeVideoFrame
+}
+
+/**
+ * An RTC video frame that can carry generation IDs from its encoded metadata.
+ */
+internal interface RtcGenerationVideoFrame : RtcRemoteVideoFrame {
+    val generationMetadata: RtcVideoFrameMetadata?
 }

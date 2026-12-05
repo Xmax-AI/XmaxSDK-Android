@@ -22,6 +22,7 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.XmaxErrorCode
 import ai.xmax.sdk.foundation.rtc.room.RtcRoomConnection
 import ai.xmax.sdk.foundation.rtc.room.RtcGenerationMetadata
+import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
 import ai.xmax.sdk.foundation.rtc.room.releaseRtcRoomResources
 import ai.xmax.sdk.XmaxLogger
 import android.content.Context
@@ -55,11 +56,13 @@ import kotlinx.coroutines.withTimeout
  * @property engineManager The manager owning the process-wide RTC engine.
  * @property joinTimeoutMillis The room join timeout in milliseconds; defaults to `JOIN_TIMEOUT_MILLIS`.
  * @param callbackScope The scope dispatching asynchronous callbacks.
+ * @property localVideoFrames The optional output for local generation video.
  */
 internal class RtcManager(
     private val engineManager: RtcEngineManager,
     private val joinTimeoutMillis: Long = JOIN_TIMEOUT_MILLIS,
     callbackScope: CoroutineScope? = null,
+    private val localVideoFrames: RtcLocalVideoFrameSink? = null,
 ) : RtcManaging {
 
     /**
@@ -118,11 +121,14 @@ internal class RtcManager(
      * Creates an RTC manager.
      *
      * @param context The Android context used for system services and media resources.
+     * @param localVideoFrames The optional output for local generation video.
      */
     internal constructor(
         context: Context,
+        localVideoFrames: RtcLocalVideoFrameSink? = null,
     ) : this(
         engineManager = RtcEngineManager.shared(context.applicationContext),
+        localVideoFrames = localVideoFrames,
     )
 
     /**
@@ -1035,6 +1041,7 @@ internal class RtcManager(
 
             val room = lease.engine.createRoom(configuration.roomId)
                 ?: throw rtcError("Failed to create RTC room")
+            (room as? RtcGenerationMetadata)?.localVideoFrameSink = localVideoFrames
             val context = RtcRoomConnection(
                 configuration.roomId,
                 room,

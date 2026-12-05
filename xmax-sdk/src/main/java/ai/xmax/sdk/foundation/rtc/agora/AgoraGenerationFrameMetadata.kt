@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import java.nio.ByteBuffer
 import org.json.JSONException
 import org.json.JSONObject
@@ -21,9 +22,9 @@ import org.json.JSONObject
  * @property frameId The input frame number within the task, or null when absent.
  */
 internal data class AgoraGenerationFrameMetadata(
-    val taskId: String,
-    val frameId: Long?,
-) {
+    override val taskId: String,
+    override val frameId: Long?,
+) : RtcVideoFrameMetadata {
 
     /**
      * Serializes the metadata as UTF-8 JSON for the Agora encoder.

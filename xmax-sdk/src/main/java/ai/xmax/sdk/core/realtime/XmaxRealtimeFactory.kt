@@ -127,6 +127,7 @@ internal object XmaxRealtimeFactory {
             streamController,
             mediaService,
             timing,
+            callbacks,
         )
     }
 
@@ -195,7 +196,10 @@ internal object XmaxRealtimeFactory {
                 XmaxRealtimeLifecycleManager.TerminationScope.ALL,
             )
         }
-        val rtcManager = RtcManager(context)
+        val rtcManager = RtcManager(
+            context,
+            callbacks.localMediaFrames,
+        )
         val mediaService = MediaService(configuration.model)
         val eventRelayService = RealtimeEventRelayService(apiService)
         lateinit var connectionManager: XmaxRealtimeConnectionManager
@@ -329,6 +333,7 @@ internal object XmaxRealtimeFactory {
  * @property streamController The controller that manages RTC connections, signaling, and transport quality.
  * @property mediaService The service that resolves media dimensions and model input constraints.
  * @property timing The recorder for generation startup stage durations.
+ * @property callbacks The state and media frame callback dispatchers.
  */
 internal data class XmaxRealtimeComponents(
     val lifecycleManager: XmaxRealtimeLifecycleManager,
@@ -340,4 +345,5 @@ internal data class XmaxRealtimeComponents(
     val streamController: StreamControlling,
     val mediaService: MediaServicing,
     val timing: RealtimeTiming,
+    val callbacks: RealtimeCallbacks,
 )

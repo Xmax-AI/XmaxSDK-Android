@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc.room
 
+import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteStream
 import androidx.annotation.RestrictTo
 import kotlinx.coroutines.Deferred
@@ -118,6 +119,11 @@ public interface RtcRoom {
 internal interface RtcGenerationMetadata {
 
     /**
+     * The output for owned local video frames tagged by the current generation.
+     */
+    var localVideoFrameSink: RtcLocalVideoFrameSink?
+
+    /**
      * Sets the task used to tag outgoing frames and confirm the first result frame.
      *
      * @param taskId The active task ID, or null when generation stops.
@@ -126,6 +132,54 @@ internal interface RtcGenerationMetadata {
     fun setGenerationTaskId(
         taskId: String?,
         usesLocalFrames: Boolean,
+    )
+}
+
+/**
+ * Identifies the input frame associated with a generation video frame.
+ */
+internal interface RtcVideoFrameMetadata {
+    val taskId: String
+    val frameId: Long?
+}
+
+/**
+ * Receives owned local video without running app callbacks on the RTC thread.
+ */
+internal interface RtcLocalVideoFrameSink {
+
+    /**
+     * Sets the active generation binding.
+     *
+     * @param generation The active binding, or null to clear it.
+     */
+    fun setGeneration(
+        generation: Any?,
+    )
+
+    /**
+     * Returns the listener revision for a generation.
+     *
+     * @param generation The generation that produced the frame.
+     * @return The current registration revision, or null when there is no active receiver.
+     */
+    fun listenerVersion(
+        generation: Any,
+    ): Long?
+
+    /**
+     * Queues a frame while its generation and listener registration are current.
+     *
+     * @param generation The generation that produced the frame.
+     * @param listenerVersion The registration revision captured with the frame.
+     * @param frame The owned I420 frame.
+     * @param metadata The identifiers attached to the outgoing frame.
+     */
+    fun dispatchLocalVideo(
+        generation: Any,
+        listenerVersion: Long,
+        frame: RealtimeVideoFrame,
+        metadata: RtcVideoFrameMetadata,
     )
 }
 

@@ -16,6 +16,8 @@ import ai.xmax.sdk.RealtimeMediaFrame
 import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
+import ai.xmax.sdk.foundation.rtc.agora.AgoraGenerationFrameMetadata
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautyPixels
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautyProcessor
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
@@ -32,6 +34,45 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RealtimeMediaFrameDispatcherTest {
+    @Test
+    fun `local frames and processed remote frames expose the same generation IDs`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val local = RealtimeMediaFrameDispatcher(dispatcher)
+        val remote = RealtimeMediaFrameDispatcher(dispatcher)
+        val task = Any()
+        val binding = Any()
+        val metadata = AgoraGenerationFrameMetadata("task", 42)
+        val localEvents = mutableListOf<RealtimeMediaFrame>()
+        val remoteEvents = mutableListOf<RealtimeMediaFrame>()
+        local.setGeneration(task)
+        remote.setGeneration(binding)
+        remote.setBeautySession(beautySession())
+        local.setListener(localEvents::add)
+        remote.setListener(remoteEvents::add)
+        val version = checkNotNull(local.listenerVersion(task))
+
+        local.dispatchLocalVideo(task, version, Frame(10).copy(), metadata)
+        remote.dispatch(binding, object : RtcGenerationVideoFrame, RtcRemoteVideoFrame by Frame(20) {
+            override val generationMetadata = metadata
+        })
+        runCurrent()
+
+        val input = localEvents.single()
+        val output = remoteEvents.single()
+        assertEquals("task" to 42L, input.taskId to input.frameId)
+        assertEquals(input.taskId to input.frameId, output.taskId to output.frameId)
+        assertNotEquals(input.streamID, output.streamID)
+        assertEquals(144.toByte(), (output.content as RealtimeMediaFrame.Content.Video).frame.yData.get(0))
+
+        local.setListener(localEvents::add)
+        local.dispatchLocalVideo(task, version, Frame(30).copy(), metadata)
+        val nextVersion = checkNotNull(local.listenerVersion(task))
+        local.dispatchLocalVideo(task, nextVersion, Frame(40).copy(), metadata)
+        local.setGeneration(null)
+        runCurrent()
+        assertEquals(1, localEvents.size)
+    }
+
     @Test
     fun `listener replacement generation change and clear discard queued pixels`() = runTest {
         val dispatcher = RealtimeMediaFrameDispatcher(StandardTestDispatcher(testScheduler))

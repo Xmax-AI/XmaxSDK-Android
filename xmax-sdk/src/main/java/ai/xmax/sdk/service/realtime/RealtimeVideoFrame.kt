@@ -23,7 +23,7 @@ import java.nio.ByteBuffer
  *
  * @property width The frame width, in pixels.
  * @property height The frame height, in pixels.
- * @property presentationTimeUs The presentation timestamp on the shared remote audio/video timeline, in microseconds.
+ * @property presentationTimeUs The presentation timestamp on the frame's own stream timeline, in microseconds.
  * @property durationUs The frame duration in microseconds, or null if RTC does not provide it.
  * @property rotationDegrees The clockwise rotation still required for display: 0, 90, 180, or 270 degrees.
  * @property y The Y pixel plane.
@@ -57,7 +57,7 @@ public class RealtimeVideoFrame @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP) cons
     public val vStride: Int get() = uStride
 
     /**
-     * The I420 pixel data owned by this remote frame.
+     * The I420 pixel data owned by this frame.
      */
     public val yData: ByteBuffer get() = ByteBuffer.wrap(y).asReadOnlyBuffer()
 

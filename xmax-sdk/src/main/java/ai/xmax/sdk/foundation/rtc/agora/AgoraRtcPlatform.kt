@@ -26,6 +26,7 @@ import ai.xmax.sdk.foundation.rtc.RtcQualityListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.foundation.rtc.room.RtcGenerationMetadata
+import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
 import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
 import ai.xmax.sdk.foundation.rtc.RtcRemoteStream
@@ -204,7 +205,7 @@ private class AgoraRtcPlatform(
                         override fun onReadyToSendMetadata(
                             timeStampMs: Long,
                             sourceType: Int,
-                        ): ByteArray? = activeRoom.get()?.nextGenerationMetadata()
+                        ): ByteArray? = activeRoom.get()?.nextGenerationMetadata(timeStampMs, sourceType)
 
                         /**
                          * Receives RTC metadata separately from its decoded frame.
@@ -252,11 +253,12 @@ private class AgoraRtcPlatform(
                         override fun getMirrorApplied() = false
 
                         /**
-                         * Selects pre-render frame observation.
+                         * Selects local pre-encode and remote pre-render frame observation.
                          *
-                         * @return The pre-render observation position bitmask.
+                         * @return The observation position bitmask.
                          */
-                        override fun getObservedFramePosition() = IVideoFrameObserver.POSITION_PRE_RENDERER
+                        override fun getObservedFramePosition() =
+                            IVideoFrameObserver.POSITION_PRE_RENDERER or IVideoFrameObserver.POSITION_PRE_ENCODER
 
                         /**
                          * Allows capture frames to continue through RTC processing.
@@ -271,7 +273,7 @@ private class AgoraRtcPlatform(
                         ) = true
 
                         /**
-                         * Allows pre-encode frames to continue to the encoder.
+                         * Observes the input available to Agora immediately before encoding.
                          *
                          * @param source The RTC capture source identifier.
                          * @param frame The video frame to process, display, or submit.
@@ -280,7 +282,10 @@ private class AgoraRtcPlatform(
                         override fun onPreEncodeVideoFrame(
                             source: Int,
                             frame: io.agora.base.VideoFrame,
-                        ) = true
+                        ): Boolean {
+                            activeRoom.get()?.captureLocalFrame(source, frame)
+                            return true
+                        }
 
                         /**
                          * Allows media player frames to continue through RTC processing.
@@ -312,7 +317,7 @@ private class AgoraRtcPlatform(
                             val sink = registration.sink
 
                             try {
-                                val remoteFrame = AgoraRemoteVideoFrame(
+                                val remoteFrame = AgoraObservedVideoFrame(
                                     frame,
                                     registration.renderClockOffsetUs,
                                 )
@@ -533,6 +538,11 @@ private class AgoraRtcPlatform(
          * The next input frame number, starting at zero for each task.
          */
         val nextFrameId = AtomicLong()
+
+        /**
+         * Pending pixel copies and SEI for this task.
+         */
+        val inputFrames = AgoraInputFrameTracker()
     }
 
     /**
@@ -567,6 +577,13 @@ private class AgoraRtcPlatform(
         @Volatile private var generationTask: GenerationTask? = null
 
         /**
+         * Serializes changes to the task and to the corresponding local output timeline.
+         */
+        private val generationLock = Any()
+
+        override var localVideoFrameSink: RtcLocalVideoFrameSink? = null
+
+        /**
          * Starts or clears the sending sequence for the current generation.
          *
          * @param taskId The new generation's task ID, or null when generation stops.
@@ -576,16 +593,63 @@ private class AgoraRtcPlatform(
             taskId: String?,
             usesLocalFrames: Boolean,
         ) {
-            generationTask = taskId?.let { GenerationTask(it, usesLocalFrames) }
+            synchronized(generationLock) {
+                if (closed && taskId != null) return
+                val task = taskId?.let { GenerationTask(it, usesLocalFrames) }
+                localVideoFrameSink?.setGeneration(task?.takeIf { it.usesLocalFrames })
+                generationTask = task
+            }
         }
 
         /**
          * Encodes the next input frame number for the active task.
          *
+         * @param timestampMs The timestamp of the frame receiving SEI.
+         * @param source The native video source of the frame.
          * @return The SEI payload, or null when there is no active task.
          */
-        fun nextGenerationMetadata(): ByteArray? = generationTask?.takeIf { it.usesLocalFrames }?.let {
-            AgoraGenerationFrameMetadata(it.id, it.nextFrameId.getAndIncrement()).encode()
+        fun nextGenerationMetadata(
+            timestampMs: Long,
+            source: Int,
+        ): ByteArray? {
+            val task = generationTask?.takeIf { it.usesLocalFrames } ?: return null
+            val metadata = AgoraGenerationFrameMetadata(task.id, task.nextFrameId.getAndIncrement())
+            val bytes = metadata.encode()
+            val sink = localVideoFrameSink ?: return bytes
+            val version = sink.listenerVersion(task) ?: return bytes
+            task.inputFrames.metadata(AgoraInputFrameTracker.Key(timestampMs, source), version, metadata)?.let { match ->
+                sink.dispatchLocalVideo(task, match.version, match.frame, match.metadata)
+            }
+            return bytes
+        }
+
+        /**
+         * Copies the borrowed frame while its pixels are valid and associates it with outgoing SEI.
+         *
+         * @param source The native video source of the frame.
+         * @param frame The borrowed local pre-encode frame.
+         */
+        fun captureLocalFrame(
+            source: Int,
+            frame: io.agora.base.VideoFrame,
+        ) {
+            val task = generationTask?.takeIf { it.usesLocalFrames } ?: return
+            val sink = localVideoFrameSink ?: return
+            val version = sink.listenerVersion(task) ?: return
+            if (frame.timestampNs < 0) return
+            val input = AgoraObservedVideoFrame(frame, renderClockOffsetUs = 0)
+            val bytes = input.width.toLong() * input.height +
+                2L * ((input.width + 1L) / 2) * ((input.height + 1L) / 2)
+            if (bytes > AgoraInputFrameTracker.MAXIMUM_BYTES) return
+            val copy = try {
+                input.copy()
+            } catch (_: RuntimeException) {
+                return
+            }
+            val key = AgoraInputFrameTracker.Key(frame.timestampNs / 1_000_000L, source)
+            task.inputFrames.frame(key, version, copy, bytes)?.let { match ->
+                sink.dispatchLocalVideo(task, match.version, match.frame, match.metadata)
+            }
         }
 
         /**
@@ -598,7 +662,7 @@ private class AgoraRtcPlatform(
          * @return True if the frame can satisfy the active task's first-frame wait.
          */
         fun canConfirmFirstFrame(
-            frame: AgoraRemoteVideoFrame,
+            frame: AgoraObservedVideoFrame,
         ): Boolean {
             val task = generationTask ?: return false
             return !task.usesLocalFrames || frame.generationMetadata?.taskId == task.id
@@ -1330,7 +1394,7 @@ private class AgoraRtcPlatform(
 
             closed = true
             joined = false
-            generationTask = null
+            setGenerationTaskId(null, usesLocalFrames = false)
             sender.close()
             scope.cancel()
             codec.clear()

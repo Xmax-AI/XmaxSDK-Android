@@ -18,17 +18,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Dispatches state notifications asynchronously on the main thread and remote frames on a separate serial
- * background queue.
+ * Dispatches state notifications on the main thread and media frames on separate serial queues.
  * Queued notifications are discarded if their listener registration has changed before delivery. App callback
  * failures are isolated.
  *
  * @param dispatcher The dispatcher for main-thread notifications; defaults to `Dispatchers.Main`.
  * @property remoteMediaFrames The serial output queue retained for this realtime manager's lifetime.
+ * @property localMediaFrames The serial local frame queue retained for this realtime manager's lifetime.
  */
 internal class RealtimeCallbacks(
     dispatcher: CoroutineDispatcher = Dispatchers.Main,
     val remoteMediaFrames: RealtimeMediaFrameDispatcher = RealtimeMediaFrameDispatcher(),
+    val localMediaFrames: RealtimeMediaFrameDispatcher = RealtimeMediaFrameDispatcher(),
 ) {
 
     /**

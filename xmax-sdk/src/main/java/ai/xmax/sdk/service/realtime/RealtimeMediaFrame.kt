@@ -41,24 +41,29 @@ public class RealtimeAudioFrame internal constructor(
 }
 
 /**
- * One audio or video packet on a shared remote stream timeline.
+ * One audio or video packet on a media stream timeline.
  *
  * Events arrive serially in delivery order, not sorted by presentation time across tracks. Recording
  * should use one origin for both tracks. A new stream identifier starts a new timeline; discontinuity
  * marks the first packet of each track, format/clock changes, or output discarded under backpressure.
  *
- * @property streamID The identity shared by audio and video for the current remote stream binding.
+ * @property streamID The identity of the media stream timeline.
  * @property isDiscontinuous Whether this track starts or resumes after an interruption.
  * @property content The audio or video packet carried by this event.
+ * @property taskId The generation task carried by a video frame, or null when unavailable.
+ * @property frameId The input frame number in that task, or null when unavailable. Use both IDs
+ * to match local input and generated output.
  */
 public class RealtimeMediaFrame internal constructor(
     public val streamID: UUID,
     public val isDiscontinuous: Boolean,
     public val content: Content,
+    public val taskId: String? = null,
+    public val frameId: Long? = null,
 ) {
 
     /**
-     * An owned remote audio or video packet.
+     * An owned audio or video packet.
      */
     public sealed interface Content {
 
@@ -72,7 +77,7 @@ public class RealtimeMediaFrame internal constructor(
         ) : Content
 
         /**
-         * Remote video ready for application processing.
+         * Video ready for application processing.
          *
          * @property frame The owned I420 frame.
          */
@@ -99,7 +104,7 @@ public class RealtimeMediaFrame internal constructor(
 }
 
 /**
- * Receives owned remote audio/video packets serially on a bounded SDK background queue.
+ * Receives owned media packets serially on a bounded SDK background queue.
  *
  * Copy or enqueue work promptly: slow consumers can lose packets, reported by the next track packet's
  * discontinuity flag. Removing a listener discards queued events; an executing callback may finish.
@@ -107,7 +112,7 @@ public class RealtimeMediaFrame internal constructor(
 public fun interface RealtimeMediaFrameListener {
 
     /**
-     * Receives a packet without changing remote playback or subscription.
+     * Receives a packet from the registered media stream.
      *
      * @param frame The owned audio or video packet and its stream timeline metadata.
      */

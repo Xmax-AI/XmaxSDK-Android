@@ -1,5 +1,5 @@
 //
-//  AgoraRemoteVideoFrameTest.kt
+//  AgoraObservedVideoFrameTest.kt
 //  XmaxSDK
 //  Repo: https://github.com/Xmax-AI/XmaxSDK-Android
 //
@@ -18,7 +18,7 @@ import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 
-class AgoraRemoteVideoFrameTest {
+class AgoraObservedVideoFrameTest {
     @Test fun `unset render start time preserves video output on the shared audio clock`() {
         var releases = 0
         lateinit var buffer: VideoFrame.I420Buffer
@@ -42,7 +42,7 @@ class AgoraRemoteVideoFrameTest {
         val nativeTimeNs = 401_009_113_000_000L
         val offsetUs = renderTimeMs * 1_000L - nativeTimeNs / 1_000L
         val native = VideoFrame(buffer, 90, nativeTimeNs, null, null, 0, 1f, 0, 0)
-        val copy = AgoraRemoteVideoFrame(native, offsetUs).copy()
+        val copy = AgoraObservedVideoFrame(native, offsetUs).copy()
         assertEquals(4, copy.width)
         assertEquals(2, copy.height)
         assertEquals(90, copy.rotationDegrees)
@@ -58,7 +58,7 @@ class AgoraRemoteVideoFrameTest {
         assertEquals(audio.presentationTimeUs, copy.presentationTimeUs)
 
         val later = VideoFrame(buffer, 90, nativeTimeNs + 41_666_000L, null, null, 0, 1f, 0, 0)
-        val laterCopy = AgoraRemoteVideoFrame(later, offsetUs).copy()
+        val laterCopy = AgoraObservedVideoFrame(later, offsetUs).copy()
         assertEquals(41_666L, laterCopy.presentationTimeUs - copy.presentationTimeUs)
 
         val dispatcher = ai.xmax.sdk.render.video.RealtimeMediaFrameDispatcher(kotlinx.coroutines.Dispatchers.Unconfined)
@@ -66,9 +66,16 @@ class AgoraRemoteVideoFrameTest {
         val events = mutableListOf<ai.xmax.sdk.RealtimeMediaFrame>()
         dispatcher.setGeneration(generation)
         dispatcher.setListener { events += it }
-        dispatcher.dispatch(generation, AgoraRemoteVideoFrame(native, offsetUs))
+        dispatcher.dispatch(generation, AgoraObservedVideoFrame(native, offsetUs))
         assertTrue(events.single().content is ai.xmax.sdk.RealtimeMediaFrame.Content.Video)
         assertEquals(audio.presentationTimeUs, events.single().presentationTimeUs)
+
+        native.metadataBuffer = ByteBuffer.wrap(AgoraGenerationFrameMetadata("task", 42).encode())
+        dispatcher.dispatch(generation, AgoraObservedVideoFrame(native, offsetUs))
+        assertNull(events.first().taskId)
+        assertNull(events.first().frameId)
+        assertEquals("task", events.last().taskId)
+        assertEquals(42L, events.last().frameId)
     }
 
     private fun ByteBuffer.bytes() = ByteArray(remaining()).also { get(it) }

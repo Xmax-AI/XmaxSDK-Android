@@ -1,5 +1,5 @@
 //
-//  AgoraRemoteVideoFrame.kt
+//  AgoraObservedVideoFrame.kt
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -11,22 +11,20 @@
 package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.RealtimeVideoFrame
-import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
 import io.agora.base.VideoFrame
 import java.nio.ByteBuffer
 
 /**
- * Borrows an Agora frame and exposes owned I420 on the remote audio/video rendering clock.
- *
- * Native VideoCanvas owns display; pixel data is copied only for application media output.
+ * Borrows an Agora observer frame and exposes owned I420 on the selected stream's clock.
  *
  * @property frame The video frame to process, display, or submit.
- * @property renderClockOffsetUs The fixed microsecond offset from native video time to the remote audio rendering clock.
+ * @property renderClockOffsetUs The offset to the remote audio clock, or zero for local frames.
  */
-internal class AgoraRemoteVideoFrame(
+internal class AgoraObservedVideoFrame(
     private val frame: VideoFrame,
     private val renderClockOffsetUs: Long,
-) : RtcRemoteVideoFrame {
+) : RtcGenerationVideoFrame {
 
     /**
      * The display dimensions after rotation.
@@ -51,13 +49,22 @@ internal class AgoraRemoteVideoFrame(
     /**
      * The generation metadata attached to this decoded frame.
      */
-    val generationMetadata: AgoraGenerationFrameMetadata?
-        get() = AgoraGenerationFrameMetadata.decode(frame.metadataBuffer)
+    override val generationMetadata: AgoraGenerationFrameMetadata?
+        get() {
+            if (!metadataDecoded) {
+                decodedMetadata = AgoraGenerationFrameMetadata.decode(frame.metadataBuffer)
+                metadataDecoded = true
+            }
+            return decodedMetadata
+        }
+
+    private var metadataDecoded = false
+    private var decodedMetadata: AgoraGenerationFrameMetadata? = null
 
     /**
-     * Copies remote pixels and metadata so callers can retain the frame after the callback returns.
+     * Copies video pixels so callers can retain the frame after the callback returns.
      *
-     * @return A remote frame with independently owned pixels.
+     * @return A video frame with independently owned pixels.
      */
     override fun copy(): RealtimeVideoFrame {
         val i420 = frame.buffer.toI420()

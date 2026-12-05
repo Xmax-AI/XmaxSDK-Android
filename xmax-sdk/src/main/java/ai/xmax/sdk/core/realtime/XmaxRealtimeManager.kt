@@ -80,6 +80,11 @@ internal class XmaxRealtimeManager(
     private val renderController = components.renderController
 
     /**
+     * The application output queue for tagged local video.
+     */
+    private val localMediaFrames = components.callbacks.localMediaFrames
+
+    /**
      * The controller that manages RTC connections, signaling, and transport quality.
      */
     private val streamController = components.streamController
@@ -299,6 +304,17 @@ internal class XmaxRealtimeManager(
         listener: DownlinkVideoStatisticsListener?,
     ) {
         streamController.setDownlinkVideoStatisticsListener(listener)
+    }
+
+    /**
+     * Sets the listener for local video frames tagged for generation.
+     *
+     * @param listener The local video packet handler, or null to unregister it.
+     */
+    override suspend fun setLocalMediaFrameListener(
+        listener: RealtimeMediaFrameListener?,
+    ) {
+        localMediaFrames.setListener(listener)
     }
 
     /**

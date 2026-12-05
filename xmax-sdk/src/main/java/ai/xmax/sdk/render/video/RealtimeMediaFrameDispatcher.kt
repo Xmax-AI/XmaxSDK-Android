@@ -14,8 +14,11 @@ import ai.xmax.sdk.RealtimeMediaFrame
 import ai.xmax.sdk.RealtimeMediaFrameListener
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.XmaxLogger
+import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -25,7 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Serializes remote audio/video output with bounded retention and generation-safe delivery.
+ * Serializes media output with bounded retention and generation-safe delivery.
  *
  * @param dispatcher The background callback dispatcher.
  * @property maximumPackets The retained packet limit, including an executing callback.
@@ -35,7 +38,7 @@ internal class RealtimeMediaFrameDispatcher(
     dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     private val maximumPackets: Int = 256,
     private val maximumBytes: Long = 32L * 1_024 * 1_024,
-) {
+) : RtcLocalVideoFrameSink {
 
     // Delivery synchronization.
 
@@ -52,7 +55,7 @@ internal class RealtimeMediaFrameDispatcher(
     // Output registration.
 
     /**
-     * The application's current remote media receiver.
+     * The application's current media receiver for this stream.
      */
     private var listener: RealtimeMediaFrameListener? = null
 
@@ -180,12 +183,29 @@ internal class RealtimeMediaFrameDispatcher(
      *
      * @param generation The current binding identity, or null to stop output.
      */
-    fun setGeneration(
+    override fun setGeneration(
         generation: Any?,
     ) = synchronized(lock) {
         this.generation = generation
         streamID = generation?.let { UUID.randomUUID() }
         resetTimeline()
+    }
+
+    override fun listenerVersion(
+        generation: Any,
+    ): Long? = synchronized(lock) {
+        version.takeIf { this.generation === generation && listener != null }
+    }
+
+    override fun dispatchLocalVideo(
+        generation: Any,
+        listenerVersion: Long,
+        frame: RealtimeVideoFrame,
+        metadata: RtcVideoFrameMetadata,
+    ) = synchronized(lock) {
+        if (this.generation === generation && version == listenerVersion && listener != null) {
+            enqueueVideo(frame, videoBytes(frame.width, frame.height), metadata)
+        }
     }
 
     /**
@@ -212,37 +232,65 @@ internal class RealtimeMediaFrameDispatcher(
     ): Unit = synchronized(lock) {
         if (this.generation !== generation || (listener == null && (previewListener == null || beautySession == null))) return
 
-        val bytes = frame.width.toLong() * frame.height +
-            2L * ((frame.width.toLong() + 1) / 2) * ((frame.height.toLong() + 1) / 2)
+        val bytes = videoBytes(frame.width, frame.height)
         if (!canRetain(bytes)) {
             videoDiscontinuous = true
             return
         }
 
-        val copy = frame.copy()
-        if (copy.presentationTimeUs < 0) {
+        val metadata = if (listener == null) null else (frame as? RtcGenerationVideoFrame)?.generationMetadata
+        enqueueVideo(frame.copy(), bytes, metadata)
+    }
+
+    /**
+     * Queues an owned video packet on the current timeline.
+     *
+     * @param frame The owned I420 frame.
+     * @param bytes The retained pixel byte count.
+     * @param metadata The associated generation metadata, if available.
+     */
+    private fun enqueueVideo(
+        frame: RealtimeVideoFrame,
+        bytes: Long,
+        metadata: RtcVideoFrameMetadata?,
+    ) {
+        if (frame.presentationTimeUs < 0) {
             videoDiscontinuous = true
             return
         }
         val format = listOf(
-            copy.width,
-            copy.height,
-            copy.rotationDegrees,
+            frame.width,
+            frame.height,
+            frame.rotationDegrees,
         )
         val discontinuous = videoDiscontinuous || videoFormat != format ||
-            videoTimeUs?.let { copy.presentationTimeUs <= it } == true
-        videoTimeUs = copy.presentationTimeUs
+            videoTimeUs?.let { frame.presentationTimeUs <= it } == true
+        videoTimeUs = frame.presentationTimeUs
         videoFormat = format
         val event = RealtimeMediaFrame(
             streamID = checkNotNull(streamID),
             isDiscontinuous = discontinuous,
-            content = RealtimeMediaFrame.Content.Video(copy),
+            content = RealtimeMediaFrame.Content.Video(frame),
+            taskId = metadata?.taskId,
+            frameId = metadata?.frameId,
         )
         videoDiscontinuous = !enqueue(
             event,
             bytes,
         )
     }
+
+    /**
+     * Calculates the tightly packed I420 storage for the frame dimensions.
+     *
+     * @param width The frame width.
+     * @param height The frame height.
+     * @return The byte count across all three planes.
+     */
+    private fun videoBytes(
+        width: Int,
+        height: Int,
+    ): Long = width.toLong() * height + 2L * ((width.toLong() + 1) / 2) * ((height.toLong() + 1) / 2)
 
     /**
      * Queues audio on the same stream timeline as video.
@@ -350,13 +398,15 @@ internal class RealtimeMediaFrameDispatcher(
                         }
                 }
                 val output = if (processedFrame == null) event else RealtimeMediaFrame(
-                    event.streamID,
-                    event.isDiscontinuous,
-                    RealtimeMediaFrame.Content.Video(processedFrame),
+                    streamID = event.streamID,
+                    isDiscontinuous = event.isDiscontinuous,
+                    content = RealtimeMediaFrame.Content.Video(processedFrame),
+                    taskId = event.taskId,
+                    frameId = event.frameId,
                 )
                 runCatching { delivery.media?.onFrame(output) }
                     .onFailure { error ->
-                        XmaxLogger.render.warn(message = { "Remote media frame listener failed: ${error.message}" })
+                        XmaxLogger.render.warn(message = { "Realtime media frame listener failed: ${error.message}" })
                     }
             } finally {
                 synchronized(lock) {
