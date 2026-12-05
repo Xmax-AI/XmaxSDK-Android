@@ -99,6 +99,52 @@ class AgoraRtcVideoConverterTest {
         assertThrows(IllegalArgumentException::class.java) { AgoraRtcVideoConverter.convertFrame(short) }
     }
 
+    @Test
+    fun `submitted camera pixels are retained independently with their original timestamp`() {
+        val planar = VideoFrame(
+            VideoFormat(2, 2, VideoPixelFormat.I420),
+            12_345,
+            listOf(
+                VideoFramePlane(byteArrayOf(1, 2, 3, 4), 2),
+                VideoFramePlane(byteArrayOf(5), 1),
+                VideoFramePlane(byteArrayOf(6), 1),
+            ),
+            VideoRotation.ROTATION_90,
+        )
+        val submitted = AgoraRtcVideoConverter.convertFrame(planar)
+        val retained = checkNotNull(AgoraRtcVideoConverter.copySubmittedFrame(submitted, planar.timestampUs))
+        submitted.buf.fill(0)
+
+        assertEquals(12_345L, retained.presentationTimeUs)
+        assertEquals(90, retained.rotationDegrees)
+        assertEquals(1, retained.yData.get(0).toInt())
+        assertEquals(5, retained.uData.get(0).toInt())
+        assertEquals(6, retained.vData.get(0).toInt())
+    }
+
+    @Test
+    fun `callback copies chroma from NV21 and respects packed RGB channel order`() {
+        val nv21 = AgoraVideoFrame().apply {
+            format = AgoraVideoFrame.FORMAT_NV21
+            stride = 2
+            height = 2
+            buf = byteArrayOf(1, 2, 3, 4, 50, 60)
+        }
+        val planar = checkNotNull(AgoraRtcVideoConverter.copySubmittedFrame(nv21, 0))
+        assertEquals(60, planar.uData.get(0).toInt())
+        assertEquals(50, planar.vData.get(0).toInt())
+        val bgra = AgoraVideoFrame().apply {
+            format = AgoraVideoFrame.FORMAT_BGRA
+            stride = 1
+            height = 1
+            buf = byteArrayOf(0, 0, 255.toByte(), 0)
+        }
+        val red = checkNotNull(AgoraRtcVideoConverter.copySubmittedFrame(bgra, 0))
+        assertEquals(82, red.yData.get(0).toInt() and 0xff)
+        assertEquals(90, red.uData.get(0).toInt() and 0xff)
+        assertEquals(240, red.vData.get(0).toInt() and 0xff)
+    }
+
     @Test fun `encoder maps bitrate orientation and degradation preference`() {
         VideoEncodingConfiguration.EncoderPreference.entries.forEach { preference ->
             val config = AgoraRtcVideoConverter.makeEncoderConfiguration(VideoEncodingConfiguration(

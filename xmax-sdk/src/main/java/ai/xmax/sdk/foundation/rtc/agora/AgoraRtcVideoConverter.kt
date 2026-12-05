@@ -10,6 +10,7 @@
 
 package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
@@ -66,7 +67,7 @@ internal object AgoraRtcVideoConverter {
      * Supplies contiguous pixels and a millisecond timestamp for Agora array frames.
      *
      * @param frame The video frame to process, display, or submit.
-     * @param seiData Optional video metadata; unused by the current Agora implementation.
+     * @param seiData The metadata to attach to this submitted frame, if available.
      * @return A video frame matching RTC input requirements.
      */
     fun convertFrame(
@@ -96,6 +97,103 @@ internal object AgoraRtcVideoConverter {
             rotation = frame.rotation.degrees
             timeStamp = frame.timestampUs / 1_000L
             metadataBuffer = seiData
+        }
+    }
+
+    /**
+     * Copies the submitted pixels into an independently owned I420 callback frame.
+     *
+     * @param frame The packed frame accepted by Agora.
+     * @param timestampUs The original presentation timestamp in microseconds.
+     * @return The owned callback frame, or null for an unsupported layout.
+     */
+    fun copySubmittedFrame(
+        frame: AgoraVideoFrame,
+        timestampUs: Long,
+    ): RealtimeVideoFrame? {
+        val pixels = frame.buf ?: return null
+        val width = frame.stride
+        val height = frame.height
+        val lumaSize = width * height
+        val chromaSize = ((width + 1) / 2) * ((height + 1) / 2)
+        val y: ByteArray
+        val u: ByteArray
+        val v: ByteArray
+        when (frame.format) {
+            AgoraVideoFrame.FORMAT_I420 -> {
+                if (pixels.size != lumaSize + 2 * chromaSize) return null
+                y = pixels.copyOfRange(0, lumaSize)
+                u = pixels.copyOfRange(lumaSize, lumaSize + chromaSize)
+                v = pixels.copyOfRange(lumaSize + chromaSize, pixels.size)
+            }
+            AgoraVideoFrame.FORMAT_NV21 -> {
+                if (pixels.size != lumaSize + 2 * chromaSize) return null
+                y = pixels.copyOfRange(0, lumaSize)
+                u = ByteArray(chromaSize)
+                v = ByteArray(chromaSize)
+                repeat(chromaSize) { index ->
+                    v[index] = pixels[lumaSize + index * 2]
+                    u[index] = pixels[lumaSize + index * 2 + 1]
+                }
+            }
+            AgoraVideoFrame.FORMAT_RGBA, AgoraVideoFrame.FORMAT_BGRA -> {
+                if (pixels.size != lumaSize * 4) return null
+                y = ByteArray(lumaSize)
+                u = ByteArray(chromaSize)
+                v = ByteArray(chromaSize)
+                copyPackedRgbToI420(frame, pixels, y, u, v)
+            }
+            else -> return null
+        }
+        return RealtimeVideoFrame(width, height, timestampUs, null, frame.rotation, y, u, v)
+    }
+
+    /**
+     * Converts packed RGB using BT.601 and averages chroma across each 2 × 2 block.
+     *
+     * @param frame The submitted RGBA or BGRA frame.
+     * @param pixels The packed pixels.
+     * @param y The destination luma plane.
+     * @param u The destination U chroma plane.
+     * @param v The destination V chroma plane.
+     */
+    private fun copyPackedRgbToI420(
+        frame: AgoraVideoFrame,
+        pixels: ByteArray,
+        y: ByteArray,
+        u: ByteArray,
+        v: ByteArray,
+    ) {
+        val width = frame.stride
+        val height = frame.height
+        val red = if (frame.format == AgoraVideoFrame.FORMAT_BGRA) 2 else 0
+        val blue = 2 - red
+        var chromaIndex = 0
+        for (top in 0 until height step 2) {
+            for (left in 0 until width step 2) {
+                var redSum = 0
+                var greenSum = 0
+                var blueSum = 0
+                val rows = minOf(2, height - top)
+                val columns = minOf(2, width - left)
+                repeat(rows) { row ->
+                    repeat(columns) { column ->
+                        val index = (top + row) * width + left + column
+                        val r = pixels[index * 4 + red].toInt() and 0xff
+                        val g = pixels[index * 4 + 1].toInt() and 0xff
+                        val b = pixels[index * 4 + blue].toInt() and 0xff
+                        y[index] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte()
+                        redSum += r
+                        greenSum += g
+                        blueSum += b
+                    }
+                }
+                val samples = rows * columns
+                val shift = 256 * samples
+                u[chromaIndex] = ((-38 * redSum - 74 * greenSum + 112 * blueSum + shift * 128 + shift / 2) / shift).toByte()
+                v[chromaIndex] = ((112 * redSum - 94 * greenSum - 18 * blueSum + shift * 128 + shift / 2) / shift).toByte()
+                chromaIndex++
+            }
         }
     }
 

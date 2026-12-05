@@ -18,6 +18,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,6 +125,7 @@ import ai.xmax.sdk.RealtimeCamera
 import ai.xmax.sdk.RealtimeCameraRotation
 import ai.xmax.sdk.RealtimeConfiguration
 import ai.xmax.sdk.RealtimeContext
+import ai.xmax.sdk.RealtimeMediaFrameListener
 import ai.xmax.sdk.RealtimeMediaStream
 import ai.xmax.sdk.RealtimeMicrophone
 import ai.xmax.sdk.RealtimeModel
@@ -221,6 +224,7 @@ public fun RealtimeScreen(
     source: RealtimeSource,
     trajectoryStyle: RealtimeTrajectoryStyle = RealtimeTrajectoryStyle.SDK_DEFAULT,
     provider: RtcProvider? = null,
+    alignFrames: Boolean = false,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -280,11 +284,24 @@ public fun RealtimeScreen(
             (realtimeManager.currentState.reason as? RealtimeReason.Failure)?.error === error
 
     val realtimeOperationMutex = remember(realtimeManager) { Mutex() }
-    val recordingController = remember(realtimeManager, context) {
+    val alignmentCallbacks = remember(realtimeManager) { AtomicReference<FrameAlignmentFrames?>() }
+    val recordingCallbacks = remember(realtimeManager) { AtomicReference<RealtimeMediaFrameListener?>() }
+    var alignmentRun by remember(realtimeManager) { mutableStateOf<FrameAlignmentFrames?>(null) }
+
+    fun resetAlignment() {
+        alignmentCallbacks.getAndSet(null)?.close()
+        alignmentRun = null
+    }
+
+    val recordingController = remember(realtimeManager, context, alignFrames) {
         val appContext = context.applicationContext
         val videoStore = RecordingVideoStore(appContext)
         RealtimeRecordingController(
-            setFrameListener = realtimeManager::setRemoteMediaFrameListener,
+            setFrameListener = if (alignFrames) {
+                { listener -> recordingCallbacks.set(listener) }
+            } else {
+                realtimeManager::setRemoteMediaFrameListener
+            },
             createRecording = { RealtimeVideoRecorder(File(appContext.cacheDir, "recordings")) },
             saveVideo = { videoStore.save(it) },
             notify = { Toast.makeText(appContext, it, Toast.LENGTH_LONG).show() },
@@ -348,6 +365,7 @@ public fun RealtimeScreen(
     var generationPreparationJob by remember(realtimeManager) { mutableStateOf<Job?>(null) }
 
     fun invalidateGeneration() {
+        resetAlignment()
         generationVersion++
         generationPreparationJob?.cancel()
         generationPreparationJob = null
@@ -477,8 +495,18 @@ public fun RealtimeScreen(
         }
     }
 
-    LaunchedEffect(realtimeManager) {
+    LaunchedEffect(realtimeManager, alignFrames) {
         try {
+            if (alignFrames) {
+                realtimeManager.setLocalMediaFrameListener { frame ->
+                    alignmentCallbacks.get()?.onLocalFrame(frame)
+                }
+                realtimeManager.setRemoteMediaFrameListener { frame ->
+                    val alignment = alignmentCallbacks.get()
+                    recordingCallbacks.get()?.onFrame(frame)
+                    alignment?.onRemoteFrame(frame)
+                }
+            }
             realtimeManager.setUplinkVideoStatisticsListener { uplinkStatistics = it }
             realtimeManager.setDownlinkVideoStatisticsListener { downlinkStatistics = it }
             realtimeManager.setNetworkQualityListener {
@@ -532,6 +560,10 @@ public fun RealtimeScreen(
                         runCatching { realtimeManager.setUplinkVideoStatisticsListener(null) }
                         runCatching { realtimeManager.setDownlinkVideoStatisticsListener(null) }
                         runCatching { realtimeManager.setNetworkQualityListener(null) }
+                        if (alignFrames) {
+                            runCatching { realtimeManager.setLocalMediaFrameListener(null) }
+                            runCatching { realtimeManager.setRemoteMediaFrameListener(null) }
+                        }
                         closeRealtimeMedia()
                     }
                 } finally {
@@ -719,6 +751,11 @@ public fun RealtimeScreen(
                 val localStream = localMediaStream ?: return@launch
                 val generationContext = intent.resolveContext(imageReference)
                 generationPreparationJob = null
+                if (alignFrames) {
+                    val alignment = FrameAlignmentFrames()
+                    alignmentCallbacks.getAndSet(alignment)?.close()
+                    alignmentRun = alignment
+                }
                 // 不持有页面的生命周期锁，让最新请求直接交给 SDK 替换上一请求。
                 try {
                     val result = realtimeManager.startGeneration(
@@ -735,6 +772,7 @@ public fun RealtimeScreen(
                     ensureSelected()
                     demoGenerationActive = realtimeManager.currentState.connectionState == RealtimeConnectionState.GENERATING
                     if (!demoGenerationActive) {
+                        resetAlignment()
                         recordingController.stopAndSave()
                         generationSelection.clear(intent)
                         moxActive = false
@@ -1101,6 +1139,7 @@ public fun RealtimeScreen(
                 cameraBlur = cameraBlur,
                 cameraVideoFormat = cameraVideoFormat,
                 isLandscape = isLandscape,
+                alignment = alignmentRun,
             )
 
             if (statisticsVisible) {
@@ -1520,6 +1559,7 @@ private fun MediaCanvas(
     cameraBlur: Float,
     cameraVideoFormat: RealtimeVideoFormat?,
     isLandscape: Boolean,
+    alignment: FrameAlignmentFrames?,
 ) {
     val isPreviewReady = when (source) {
         RealtimeSource.Camera -> remoteStream != null || cameraPreviewReady
@@ -1554,12 +1594,25 @@ private fun MediaCanvas(
 
     Box(modifier = containerModifier, contentAlignment = Alignment.Center) {
         Box(modifier = previewModifier, contentAlignment = Alignment.Center) {
-            SdkRealtimePreview(
-                localStream = localStream,
-                remoteStream = remoteStream,
-                contentMode = contentMode,
-                trajectoryStyle = trajectoryStyle,
-            )
+            var showsAlignedResults by remember(alignment) { mutableStateOf(false) }
+            LaunchedEffect(alignment) {
+                if (alignment != null) {
+                    alignment.firstOutput.await()
+                    showsAlignedResults = true
+                }
+            }
+            if (alignment != null && showsAlignedResults) {
+                key(alignment) {
+                    FrameAlignmentPreview(alignment, contentMode)
+                }
+            } else {
+                SdkRealtimePreview(
+                    localStream = localStream,
+                    remoteStream = remoteStream.takeIf { alignment == null },
+                    contentMode = contentMode,
+                    trajectoryStyle = trajectoryStyle,
+                )
+            }
         }
         RealtimeLoadingView(
             isLoading = !isSuspendedForBackground &&

@@ -90,6 +90,11 @@
     <string name="feed_render_subtitle">Draw touch trails with a custom renderer.</string>
     <string name="feed_storage_title">Storage Service</string>
     <string name="feed_storage_subtitle">Upload images or videos and get reusable URLs.</string>
+    <string name="feed_frame_alignment_title">Frame Alignment</string>
+    <string name="feed_frame_alignment_subtitle">Compare camera input and generated video at the same frame ID.</string>
+    <string name="frame_alignment_frame_number">Frame %1$d</string>
+    <string name="frame_alignment_missing_frame_number">Result frame has no frame ID</string>
+    <string name="frame_alignment_rates">Input %1$d · Result %2$d · Matched %3$d · Drawn %4$d fps</string>
     <string name="feed_ready">READY</string>
     <string name="feed_available">AVAILABLE</string>
     <string name="feed_run">Run</string>

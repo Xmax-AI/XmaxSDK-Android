@@ -53,6 +53,7 @@ private enum class XLabDestination {
     FEED,
     REALTIME,
     STORAGE,
+    FRAME_ALIGNMENT,
 }
 
 private enum class RealtimeMediaKind {
@@ -197,6 +198,7 @@ public fun XLabApp() {
                             )
                         }
                         XLabFeedAction.STORAGE -> destination = XLabDestination.STORAGE
+                        XLabFeedAction.FRAME_ALIGNMENT -> destination = XLabDestination.FRAME_ALIGNMENT
                     }
                 },
             )
@@ -221,6 +223,17 @@ public fun XLabApp() {
                 StorageScreen(
                     apiKey = apiKey,
                     environment = environment,
+                    onBack = { destination = XLabDestination.FEED },
+                )
+            }
+            XLabDestination.FRAME_ALIGNMENT -> CompositionLocalProvider(LocalXLabLanguage provides language) {
+                RealtimeScreen(
+                    apiKey = apiKey,
+                    environment = environment,
+                    model = selectedModel,
+                    source = RealtimeSource.Camera,
+                    provider = RtcProvider.AGORA,
+                    alignFrames = true,
                     onBack = { destination = XLabDestination.FEED },
                 )
             }

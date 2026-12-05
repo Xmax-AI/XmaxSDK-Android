@@ -48,10 +48,10 @@ import io.agora.rtc2.RtcEngineEx
 import io.agora.rtc2.UserInfo
 import io.agora.rtc2.audio.AudioTrackConfig
 import io.agora.rtc2.video.AgoraMetadata
+import io.agora.rtc2.video.AgoraVideoFrame
 import io.agora.rtc2.video.IVideoFrameObserver
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -196,16 +196,16 @@ private class AgoraRtcPlatform(
                         override fun getMaxMetadataSize() = AgoraGenerationFrameMetadata.MAX_SIZE
 
                         /**
-                         * Supplies generation metadata to the local video encoder.
+                         * Leaves outgoing metadata to the individual submitted video frames.
                          *
                          * @param timeStampMs The Agora video timestamp in milliseconds.
                          * @param sourceType The Agora video source type.
-                         * @return The current task's frame metadata, or null while idle.
+                         * @return Null because each generation frame carries its own metadata.
                          */
                         override fun onReadyToSendMetadata(
                             timeStampMs: Long,
                             sourceType: Int,
-                        ): ByteArray? = activeRoom.get()?.nextGenerationMetadata(timeStampMs, sourceType)
+                        ): ByteArray? = null
 
                         /**
                          * Receives RTC metadata separately from its decoded frame.
@@ -253,12 +253,11 @@ private class AgoraRtcPlatform(
                         override fun getMirrorApplied() = false
 
                         /**
-                         * Selects local pre-encode and remote pre-render frame observation.
+                         * Selects remote pre-render frame observation.
                          *
                          * @return The observation position bitmask.
                          */
-                        override fun getObservedFramePosition() =
-                            IVideoFrameObserver.POSITION_PRE_RENDERER or IVideoFrameObserver.POSITION_PRE_ENCODER
+                        override fun getObservedFramePosition() = IVideoFrameObserver.POSITION_PRE_RENDERER
 
                         /**
                          * Allows capture frames to continue through RTC processing.
@@ -273,7 +272,7 @@ private class AgoraRtcPlatform(
                         ) = true
 
                         /**
-                         * Observes the input available to Agora immediately before encoding.
+                         * Allows frames to pass through the encoder.
                          *
                          * @param source The RTC capture source identifier.
                          * @param frame The video frame to process, display, or submit.
@@ -282,10 +281,7 @@ private class AgoraRtcPlatform(
                         override fun onPreEncodeVideoFrame(
                             source: Int,
                             frame: io.agora.base.VideoFrame,
-                        ): Boolean {
-                            activeRoom.get()?.captureLocalFrame(source, frame)
-                            return true
-                        }
+                        ) = true
 
                         /**
                          * Allows media player frames to continue through RTC processing.
@@ -393,17 +389,32 @@ private class AgoraRtcPlatform(
         videoEncodingConfiguration?.let(::configureVideoEncoding) ?: 0
 
     /**
+     * Submits array frames through Agora's existing external video input.
+     */
+    private val pushVideoFrame: (AgoraVideoFrame) -> Boolean = { engine.pushExternalVideoFrame(it) }
+
+    /**
      * Submits one external video frame with optional SEI metadata.
      *
      * @param frame The video frame to process, display, or submit.
-     * @param seiData Optional video metadata; unused by the current Agora implementation.
+     * @param seiData Optional SEI to carry when there is no local generation task.
      */
     override fun pushExternalVideoFrame(
         frame: VideoFrame,
         seiData: ByteArray?,
     ) {
-        // Agora requests generation metadata when it encodes the submitted frame.
-        engine.pushExternalVideoFrame(AgoraRtcVideoConverter.convertFrame(frame))
+        val room = activeRoom.get()
+        val task = room?.localGeneration()
+        if (task == null) {
+            engine.pushExternalVideoFrame(AgoraRtcVideoConverter.convertFrame(frame, seiData))
+            return
+        }
+
+        task.push(
+            frame,
+            room.localVideoFrameSink,
+            pushVideoFrame,
+        )
     }
 
     /**
@@ -524,28 +535,6 @@ private class AgoraRtcPlatform(
     }
 
     /**
-     * The sending sequence for one generation task.
-     *
-     * @property id The task ID sent to the generation service.
-     * @property usesLocalFrames Whether the SDK supplies the video input and can tag its frames.
-     */
-    private class GenerationTask(
-        val id: String,
-        val usesLocalFrames: Boolean,
-    ) {
-
-        /**
-         * The next input frame number, starting at zero for each task.
-         */
-        val nextFrameId = AtomicLong()
-
-        /**
-         * Pending pixel copies and SEI for this task.
-         */
-        val inputFrames = AgoraInputFrameTracker()
-    }
-
-    /**
      * A room membership with independent callbacks, sending queue, and account mappings; ignores callbacks
      * after leaving.
      *
@@ -574,7 +563,7 @@ private class AgoraRtcPlatform(
         /**
          * The task tagging outgoing frames and waiting for a tagged decoded result.
          */
-        @Volatile private var generationTask: GenerationTask? = null
+        @Volatile private var generationTask: AgoraGenerationTask? = null
 
         /**
          * Serializes changes to the task and to the corresponding local output timeline.
@@ -595,62 +584,18 @@ private class AgoraRtcPlatform(
         ) {
             synchronized(generationLock) {
                 if (closed && taskId != null) return
-                val task = taskId?.let { GenerationTask(it, usesLocalFrames) }
+                val task = taskId?.let { AgoraGenerationTask(it, usesLocalFrames) }
                 localVideoFrameSink?.setGeneration(task?.takeIf { it.usesLocalFrames })
                 generationTask = task
             }
         }
 
         /**
-         * Encodes the next input frame number for the active task.
+         * Returns the generation to which a submitted local frame belongs.
          *
-         * @param timestampMs The timestamp of the frame receiving SEI.
-         * @param source The native video source of the frame.
-         * @return The SEI payload, or null when there is no active task.
+         * @return The current local-input task, or null if the room is idle or uses server input.
          */
-        fun nextGenerationMetadata(
-            timestampMs: Long,
-            source: Int,
-        ): ByteArray? {
-            val task = generationTask?.takeIf { it.usesLocalFrames } ?: return null
-            val metadata = AgoraGenerationFrameMetadata(task.id, task.nextFrameId.getAndIncrement())
-            val bytes = metadata.encode()
-            val sink = localVideoFrameSink ?: return bytes
-            val version = sink.listenerVersion(task) ?: return bytes
-            task.inputFrames.metadata(AgoraInputFrameTracker.Key(timestampMs, source), version, metadata)?.let { match ->
-                sink.dispatchLocalVideo(task, match.version, match.frame, match.metadata)
-            }
-            return bytes
-        }
-
-        /**
-         * Copies the borrowed frame while its pixels are valid and associates it with outgoing SEI.
-         *
-         * @param source The native video source of the frame.
-         * @param frame The borrowed local pre-encode frame.
-         */
-        fun captureLocalFrame(
-            source: Int,
-            frame: io.agora.base.VideoFrame,
-        ) {
-            val task = generationTask?.takeIf { it.usesLocalFrames } ?: return
-            val sink = localVideoFrameSink ?: return
-            val version = sink.listenerVersion(task) ?: return
-            if (frame.timestampNs < 0) return
-            val input = AgoraObservedVideoFrame(frame, renderClockOffsetUs = 0)
-            val bytes = input.width.toLong() * input.height +
-                2L * ((input.width + 1L) / 2) * ((input.height + 1L) / 2)
-            if (bytes > AgoraInputFrameTracker.MAXIMUM_BYTES) return
-            val copy = try {
-                input.copy()
-            } catch (_: RuntimeException) {
-                return
-            }
-            val key = AgoraInputFrameTracker.Key(frame.timestampNs / 1_000_000L, source)
-            task.inputFrames.frame(key, version, copy, bytes)?.let { match ->
-                sink.dispatchLocalVideo(task, match.version, match.frame, match.metadata)
-            }
-        }
+        fun localGeneration(): AgoraGenerationTask? = generationTask?.takeIf { it.usesLocalFrames }
 
         /**
          * Determines whether a decoded result can confirm startup for the active task.

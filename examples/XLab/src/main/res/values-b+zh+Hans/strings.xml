@@ -177,4 +177,9 @@
     <string name="realtime_prompt_reference_add">添加自定义模式参考图</string>
     <string name="realtime_prompt_submit">提交自定义模式描述</string>
     <string name="statistics_level_hint">手动调整后仍会根据网络状况自动调档。</string>
+    <string name="feed_frame_alignment_title">帧对齐</string>
+    <string name="feed_frame_alignment_subtitle">对比同一帧号的摄像头输入与生成结果。</string>
+    <string name="frame_alignment_frame_number">帧号 %1$d</string>
+    <string name="frame_alignment_missing_frame_number">结果帧未携带帧号</string>
+    <string name="frame_alignment_rates">输入 %1$d · 结果 %2$d · 配对 %3$d · 显示 %4$d fps</string>
 </resources>

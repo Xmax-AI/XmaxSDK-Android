@@ -95,6 +95,7 @@ internal enum class XLabFeedAction {
     EXTERNAL_VIDEO,
     TRAJECTORY,
     STORAGE,
+    FRAME_ALIGNMENT,
 }
 
 private val Mint = Color(0xFF8EF0C8)
@@ -190,6 +191,17 @@ private val features = listOf(
         tags = listOf("IMAGE", "VIDEO", "REMOTE URL"),
         highlightedTag = "REMOTE URL",
         action = XLabFeedAction.STORAGE,
+    ),
+    FeatureUiModel(
+        categoryLabel = "RTC / AGORA",
+        watermark = "SEI",
+        color = VideoBlue,
+        iconLabel = "SYNC",
+        titleResource = R.string.feed_frame_alignment_title,
+        subtitleResource = R.string.feed_frame_alignment_subtitle,
+        tags = listOf("taskId", "frameId"),
+        highlightedTag = "frameId",
+        action = XLabFeedAction.FRAME_ALIGNMENT,
     ),
 )
 
@@ -1289,6 +1301,7 @@ private fun FeatureIcon(model: FeatureUiModel) {
                 TrajectoryGlyph(color = model.color, modifier = glyphModifier)
             }
             XLabFeedAction.STORAGE -> StorageGlyph(modifier = glyphModifier)
+            XLabFeedAction.FRAME_ALIGNMENT -> FrameAlignmentGlyph(model.color, glyphModifier)
             else -> Unit
         }
         Text(
@@ -1301,6 +1314,28 @@ private fun FeatureIcon(model: FeatureUiModel) {
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
             lineHeight = 7.sp,
+        )
+    }
+}
+
+@Composable
+private fun FrameAlignmentGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val radius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+        val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.1f, size.height * 0.14f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.8f, size.height * 0.72f),
+            cornerRadius = radius,
+            style = stroke,
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width * 0.55f, size.height * 0.5f),
+            size = androidx.compose.ui.geometry.Size(size.width * 0.23f, size.height * 0.22f),
+            cornerRadius = radius,
+            style = stroke,
         )
     }
 }
