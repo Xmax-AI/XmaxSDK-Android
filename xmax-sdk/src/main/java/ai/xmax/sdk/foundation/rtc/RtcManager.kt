@@ -606,16 +606,12 @@ internal class RtcManager(
 
     /**
      * Discards unsent coalescible signals for the current room.
-     *
-     * @param key The coalescing key to discard, or null for all coalescible signals.
      */
-    override fun discardPendingMessages(
-        key: String?,
-    ) {
+    override fun discardPendingMessages() {
         nativeGate.read {
             val room = synchronized(stateLock) { activeRoom?.room }
 
-            room?.discardPendingMessages(key)
+            room?.discardPendingMessages()
         }
     }
 

@@ -190,10 +190,11 @@ internal class RtcManagingStub(
     }
 
     val replacementKeys = mutableListOf<String?>()
-    val discardedKeys = mutableListOf<String?>()
+    var discardCount = 0
+        private set
 
-    override fun discardPendingMessages(key: String?) {
-        discardedKeys.add(key)
+    override fun discardPendingMessages() {
+        discardCount++
     }
 
     override fun sendRoomMessage(message: String, replacingPendingMessage: String?, reportFailure: Boolean): kotlinx.coroutines.Deferred<Unit> {

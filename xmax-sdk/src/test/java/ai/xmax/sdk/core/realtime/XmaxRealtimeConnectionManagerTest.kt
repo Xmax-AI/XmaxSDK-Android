@@ -336,7 +336,6 @@ private class SessionServiceStub(
     override suspend fun createSession(modelId: String): RealtimeSession = RealtimeSession(
         id = "session-id",
         modelId = modelInstanceId,
-        userId = "user-id",
         status = "ACTIVE",
         connection = RealtimeSessionConnection(
             room = room,

@@ -17,7 +17,6 @@ import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
  * An Xmax realtime generation session.
  *
  * @property id The server-assigned generation session identifier.
- * @property userId The room's business user identifier.
  * @property status The server session state.
  * @property connection The RTC room, user, credentials, and result stream returned by the server.
  * @property closeReason The server closure reason, or null if absent.
@@ -25,7 +24,6 @@ import ai.xmax.sdk.foundation.rtc.room.RoomJoinConfiguration
  */
 internal data class RealtimeSession(
     val id: String,
-    val userId: String?,
     val status: String?,
     val connection: RealtimeSessionConnection?,
     val closeReason: String?,

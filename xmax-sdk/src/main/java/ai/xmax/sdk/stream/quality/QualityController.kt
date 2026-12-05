@@ -247,11 +247,7 @@ internal class QualityController(
         val direction = (if (downlink) downlinkQuality else uplinkQuality) ?: return@synchronized
 
         direction.complete(
-            QualityDirection.Change(
-                direction.level,
-                level,
-                "configuration",
-            ),
+            level,
             success,
             now(),
         )

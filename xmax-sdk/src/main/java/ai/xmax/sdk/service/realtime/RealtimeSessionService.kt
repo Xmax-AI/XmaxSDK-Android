@@ -274,7 +274,6 @@ internal class RealtimeSessionService(
 
         return RealtimeSession(
             id = sessionId,
-            userId = userId,
             status = payload.nonEmptyString("status"),
             connection = connection,
             closeReason = payload.nonEmptyString("closeReason"),

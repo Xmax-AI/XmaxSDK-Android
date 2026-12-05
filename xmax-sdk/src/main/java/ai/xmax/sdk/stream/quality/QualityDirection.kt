@@ -84,14 +84,12 @@ internal class QualityDirection(
     private var probeUntil = 0L
 
     /**
-     * A quality adjustment with its old level, target, and reason.
+     * A proposed quality adjustment.
      *
-     * @property from The previous quality level.
      * @property to The target quality level.
      * @property reason The reason for the transition or failure.
      */
     data class Change(
-        val from: Int,
         val to: Int,
         val reason: String,
     )
@@ -183,7 +181,6 @@ internal class QualityDirection(
         )) return null
 
         return Change(
-            level,
             next,
             if (step < 0) "probeUpgrade" else if (now < probeUntil) "failedProbe" else "poorNetwork",
         )
@@ -192,13 +189,13 @@ internal class QualityDirection(
     /**
      * Records adjustment success and updates stabilization and upgrade probe state.
      *
-     * @param change The quality adjustment being applied.
+     * @param targetLevel The quality level requested for the adjustment.
      * @param success Whether the level was applied successfully.
      * @param now The current monotonic time, in milliseconds.
      */
     @Synchronized
     fun complete(
-        change: Change,
+        targetLevel: Int,
         success: Boolean,
         now: Long,
     ) {
@@ -206,12 +203,12 @@ internal class QualityDirection(
         stableUntil = now + policy.stabilizationMs
         if (!success) return
 
-        if (change.to < level) {
+        if (targetLevel < level) {
             probeUntil = now + policy.probeMs
-        } else if (change.to > level) {
+        } else if (targetLevel > level) {
             if (now < probeUntil) upgradeAfter = now + policy.upgradeCooldownMs
             probeUntil = 0
         }
-        level = change.to
+        level = targetLevel
     }
 }

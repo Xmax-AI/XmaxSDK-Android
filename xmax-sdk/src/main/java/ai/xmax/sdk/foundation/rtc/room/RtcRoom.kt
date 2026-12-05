@@ -95,12 +95,8 @@ public interface RtcRoom {
 
     /**
      * Discards coalescible signals that have not started sending.
-     *
-     * @param key The coalescing key to discard, or null for all coalescible signals.
      */
-    fun discardPendingMessages(
-        key: String? = null,
-    )
+    fun discardPendingMessages()
 
     /**
      * Destroys the room and releases listeners and asynchronous tasks.

@@ -462,12 +462,11 @@ public class RtcManagerTest {
 
         manager.sendRoomMessage("hello")
         manager.sendRoomMessage("position", replacingPendingMessage = "tracks:task")
-        manager.discardPendingMessages("tracks:task")
         manager.discardPendingMessages()
 
         assertEquals(listOf("hello", "position"), room.sentMessages)
         assertEquals(listOf(null, "tracks:task"), room.replacementKeys)
-        assertEquals(listOf("tracks:task", null), room.discardedKeys)
+        assertEquals(1, room.discardCount)
     }
 
     @Test
@@ -1334,7 +1333,8 @@ private class FakeRtcRoom(
         private set
     val sentMessages = mutableListOf<String>()
     val replacementKeys = mutableListOf<String?>()
-    val discardedKeys = mutableListOf<String?>()
+    var discardCount = 0
+        private set
     val failureReporting = mutableListOf<Boolean>()
     var sendCompletion: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val publishedVideoStates = mutableListOf<Boolean>()
@@ -1404,8 +1404,8 @@ private class FakeRtcRoom(
         }
     }
 
-    override fun discardPendingMessages(key: String?) {
-        discardedKeys.add(key)
+    override fun discardPendingMessages() {
+        discardCount++
     }
 
     override fun sendRoomMessage(message: String, replacingPendingMessage: String?, reportFailure: Boolean): kotlinx.coroutines.Deferred<Unit> {

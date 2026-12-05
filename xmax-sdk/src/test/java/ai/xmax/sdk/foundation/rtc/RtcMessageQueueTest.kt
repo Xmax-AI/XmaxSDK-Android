@@ -194,24 +194,17 @@ public class RtcMessageQueueTest {
     }
 
     @Test
-    public fun `discard keeps controls ordered and only removes matching keys`() = runTest {
+    public fun `discard drops pending trajectories and keeps controls ordered`() = runTest {
         val packets = mutableListOf<String>()
         val queue = queue(packets)
         queue.enqueue("start")
         queue.enqueue("old", "tracks:old")
-        queue.enqueue("keep", "tracks:new")
-        queue.discardPendingMessages("tracks:old")
-        queue.enqueue("stop")
-        runCurrent()
-        assertEquals(listOf("start", "keep", "stop"), packets)
-
-        queue.enqueue("old1", "tracks:old")
-        queue.enqueue("old2", "tracks:new")
+        queue.enqueue("also old", "tracks:other")
         queue.discardPendingMessages()
-        queue.enqueue("new generation")
+        queue.enqueue("stop")
         queue.enqueue("new trajectory", "tracks:next")
         runCurrent()
-        assertEquals(listOf("start", "keep", "stop", "new generation", "new trajectory"), packets)
+        assertEquals(listOf("start", "stop", "new trajectory"), packets)
         queue.close()
     }
 

@@ -1633,7 +1633,7 @@ class XmaxRealtimeManagerTest {
         manager.close()
     }
 
-    @Test fun `disconnect while awaiting SEI releases connection retains preview and permits restart`() = runTest {
+    @Test fun `disconnect while awaiting remote stream confirmation retains preview and permits restart`() = runTest {
         val f = Fixture(StandardTestDispatcher(testScheduler))
         val local = f.manager.createLocalCameraStream(format, frontCamera)
         f.manager.connect(local)
@@ -1737,7 +1737,7 @@ class XmaxRealtimeManagerTest {
         f.manager.close()
     }
 
-    @Test fun `generating requires a new frame after SEI on every start including reused connections`() = runTest {
+    @Test fun `generation waits for a fresh first frame after remote stream confirmation and after reconnect`() = runTest {
         val rtc = RtcManagingStub()
         val render = RenderController(rtc, renderDispatcher = StandardTestDispatcher(testScheduler))
         val f = Fixture(StandardTestDispatcher(testScheduler), render)
@@ -1748,7 +1748,7 @@ class XmaxRealtimeManagerTest {
         val start = async { f.manager.startGeneration(RealtimeContext("first")) }
         runCurrent()
         assertEquals(RealtimeConnectionState.CONNECTED, f.manager.currentState.connectionState)
-        // StreamController selects the stream before resolving its matching-SEI confirmation.
+        // The stream is selected before its subscription is confirmed.
         render.setRemoteStream(remote)
         val oldFrame = rtc.captureRemoteVideoFrameListener(remote)!!
         f.stream.confirmation.complete(Unit)
@@ -2131,7 +2131,12 @@ private class SessionStub : RealtimeSessionServicing {
         requestedModelId = modelId
         createError?.let { throw it }
         withContext(NonCancellable) { createBarrier?.await() }
-        return RealtimeSession("session-${++count}", userId = "local", status = "ACTIVE", closeReason = null, connection = RealtimeSessionConnection(agoraRoomJoinConfiguration("room-$count", "local", "token"), "bot"))
+        return RealtimeSession(
+            id = "session-${++count}",
+            status = "ACTIVE",
+            connection = RealtimeSessionConnection(agoraRoomJoinConfiguration("room-$count", "local", "token"), "bot"),
+            closeReason = null,
+        )
     }
     override fun startHeartbeat(
         sessionId: String,

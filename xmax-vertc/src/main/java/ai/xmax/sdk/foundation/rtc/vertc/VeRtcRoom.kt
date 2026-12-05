@@ -614,9 +614,9 @@ internal class VeRtcRoom(
     }
 
     /**
-     * Discards queued text messages matching the coalescing key.
+     * Discards pending coalescible messages.
      */
-    override fun discardPendingMessages(key: String?) = sender.discardPendingMessages(key)
+    override fun discardPendingMessages() = sender.discardPendingMessages()
 
     /**
      * Releases the native room after in-flight native sends have unwound.

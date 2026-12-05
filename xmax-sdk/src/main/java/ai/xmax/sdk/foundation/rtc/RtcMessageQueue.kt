@@ -149,14 +149,10 @@ public class RtcMessageQueue(
     /**
      * Discards unsent coalescible signals without interrupting started fragments or ordinary control
      * messages.
-     *
-     * @param key The coalescing key to discard, or null for all coalescible signals.
      */
-    fun discardPendingMessages(
-        key: String? = null,
-    ) {
+    fun discardPendingMessages() {
         val discarded = synchronized(lock) {
-            val discarded = pending.filter { it.key != null && (key == null || it.key == key) }
+            val discarded = pending.filter { it.key != null }
             pending.removeAll(discarded.toSet())
             discarded.forEach {
                 completions.remove(it.completion)

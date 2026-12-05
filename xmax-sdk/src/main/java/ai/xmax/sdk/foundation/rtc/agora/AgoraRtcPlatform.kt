@@ -1313,13 +1313,9 @@ private class AgoraRtcPlatform(
 
         /**
          * Discards coalescible signals that have not started sending.
-         *
-         * @param key The coalescing key to discard, or null for all coalescible signals.
          */
-        override fun discardPendingMessages(
-            key: String?,
-        ) {
-            sender.discardPendingMessages(key)
+        override fun discardPendingMessages() {
+            sender.discardPendingMessages()
         }
 
         /**

@@ -442,7 +442,7 @@ internal class TrtcRoom(
     /**
      * Discards pending coalescible messages.
      */
-    override fun discardPendingMessages(key: String?) = sender.discardPendingMessages(key)
+    override fun discardPendingMessages() = sender.discardPendingMessages()
 
     /**
      * Stops delivery and removes this room's listeners.

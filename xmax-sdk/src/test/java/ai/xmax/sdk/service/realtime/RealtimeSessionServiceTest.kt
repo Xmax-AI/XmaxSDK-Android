@@ -167,7 +167,6 @@ public class RealtimeSessionServiceTest {
             RealtimeSession(
                 id = "session-1",
                 modelId = "model-instance-1",
-                userId = "user-1",
                 status = "ACTIVE",
                 connection = RealtimeSessionConnection(
                     room = agoraRoomJoinConfiguration("room-1", "rtc-user-1", "token-1"),

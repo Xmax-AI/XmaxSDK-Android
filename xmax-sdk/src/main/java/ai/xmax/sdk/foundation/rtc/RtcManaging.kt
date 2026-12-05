@@ -200,12 +200,8 @@ internal interface RtcManaging {
 
     /**
      * Discards coalescible signals that have not started sending.
-     *
-     * @param key The coalescing key to discard, or null for all coalescible signals.
      */
-    fun discardPendingMessages(
-        key: String? = null,
-    )
+    fun discardPendingMessages()
 
     /**
      * Sets the listener for room command receipts.
