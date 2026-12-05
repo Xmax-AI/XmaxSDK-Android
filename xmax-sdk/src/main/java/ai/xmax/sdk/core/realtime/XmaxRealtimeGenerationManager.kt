@@ -184,14 +184,13 @@ internal class XmaxRealtimeGenerationManager(
         paddingContain: Boolean = false,
         ensureCurrent: () -> Unit,
     ) {
+        currentCoroutineContext()[RealtimeTiming.Attempt]?.markConditionUpdate()
         val resolvedContext = context ?: synchronized(stateLock) { currentContext }
             ?: throw XmaxError(
                 XmaxErrorCode.INVALID_CONFIGURATION,
                 "A realtime context is required for the first generation",
             )
 
-        val timing = currentCoroutineContext()[RealtimeTiming.Attempt]
-        timing?.recordStage(RealtimeTiming.Stage.UPDATE_CONDITIONS)
         streamController.updateGeneration(
             taskId,
             generationVideoFormat,

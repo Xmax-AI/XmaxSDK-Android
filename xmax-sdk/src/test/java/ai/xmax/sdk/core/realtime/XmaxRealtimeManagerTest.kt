@@ -2137,14 +2137,7 @@ class XmaxRealtimeManagerTest {
             assertEquals(XmaxErrorCode.TIMEOUT, failure.code)
             assertEquals("Realtime generation timed out while updating the generation conditions.", failure.message)
             assertEquals(active, f.manager.currentState)
-            assertEquals(
-                """实时生成条件更新未完成耗时
-├─ 已耗时：30000.0 ms
-├─ 停留阶段：更新生成条件
-├─ 更新生成条件：30000.0 ms
-└─ 失败原因：${failure.message}""",
-                logs.last(),
-            )
+            assertEquals(1, logs.size)
 
             release.complete(Unit)
             f.manager.startGeneration(RealtimeContext("retry"))
@@ -2168,7 +2161,7 @@ class XmaxRealtimeManagerTest {
         assertEquals(0, f.session.count)
     }
 
-    @Test fun `timing measures updates and reconnects and skips cancellation`() = runTest {
+    @Test fun `timing reports new startups and skips updates and cancellation`() = runTest {
         val logs = mutableListOf<String>()
         val f = Fixture(StandardTestDispatcher(testScheduler), timing = RealtimeTiming({ testScheduler.currentTime * 1_000_000 }, logs::add))
         val local = f.manager.createLocalCameraStream(format, frontCamera)
@@ -2177,16 +2170,10 @@ class XmaxRealtimeManagerTest {
         assertEquals(1, logs.size)
         assertTrue(logs.single().contains("创建会话"))
         f.manager.startGeneration(RealtimeContext("updated"))
-        assertEquals(2, logs.size)
-        assertEquals(
-            """实时生成条件更新耗时
-├─ 总耗时：0.0 ms
-└─ 更新生成条件：0.0 ms""",
-            logs.last(),
-        )
+        assertEquals(1, logs.size)
         f.manager.disconnect()
         f.manager.startGeneration(local, RealtimeContext("second"))
-        assertEquals(3, logs.size)
+        assertEquals(2, logs.size)
         assertTrue(logs.last().contains("创建会话"))
         f.manager.disconnect()
         f.stream.confirmation = CompletableDeferred()
@@ -2195,7 +2182,7 @@ class XmaxRealtimeManagerTest {
         f.manager.disconnect()
         cancelled.join()
         assertTrue(cancelled.isCancelled)
-        assertEquals(3, logs.size)
+        assertEquals(2, logs.size)
         f.manager.close()
     }
 

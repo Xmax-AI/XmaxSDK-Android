@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 
 /**
- * Records realtime generation stages and formats the startup or update outcome.
+ * Records realtime generation startup stages and reports their outcome.
  *
  * @property clockNanos The monotonic clock returning nanoseconds.
  * @property log The output function receiving formatted log text.
@@ -33,7 +33,7 @@ internal class RealtimeTiming(
 ) {
 
     /**
-     * Measures one request and reports its outcome once.
+     * Tracks one generation request and reports its startup outcome.
      *
      * @param action The operation receiving its timing record.
      * @return The operation's successful result.
@@ -74,6 +74,10 @@ internal class RealtimeTiming(
 
         private var activeStage: Stage? = null
         private var stageStartedAt = startedAt
+
+        /** Whether the request updates the conditions of an active task. */
+        private var isConditionUpdate = false
+
         private var stoppedAt: Long? = null
         private var reported = false
 
@@ -85,11 +89,16 @@ internal class RealtimeTiming(
         fun recordStage(
             stage: Stage?,
         ) = synchronized(lock) {
-            if (stoppedAt != null || activeStage == stage) return@synchronized
+            if (stoppedAt != null || isConditionUpdate || activeStage == stage) return@synchronized
             val now = clock()
             accumulate(now)
             activeStage = stage
             stageStartedAt = now
+        }
+
+        /** Identifies a condition update for timeout reporting and skips startup timing. */
+        fun markConditionUpdate() = synchronized(lock) {
+            if (stoppedAt == null) isConditionUpdate = true
         }
 
         /**
@@ -100,11 +109,17 @@ internal class RealtimeTiming(
         }
 
         /**
-         * Freezes the timeline at the deadline and creates an error from its pending stage.
+         * Freezes the timeline at the deadline and creates an error for the pending work.
          *
-         * @return The timeout error shared by the caller, cleanup, and the timing log.
+         * @return The timeout error describing the pending startup stage or condition update.
          */
         fun timeout(): XmaxError = synchronized(lock) {
+            if (isConditionUpdate) {
+                return@synchronized XmaxError(
+                    XmaxErrorCode.TIMEOUT,
+                    "Realtime generation timed out while updating the generation conditions.",
+                )
+            }
             val stage = activeStage ?: Stage.PREPARE_LOCAL_STREAM
             if (stoppedAt == null) activeStage = stage
             freeze()
@@ -112,7 +127,7 @@ internal class RealtimeTiming(
         }
 
         /**
-         * Logs the measured outcome, excluding requests cancelled by the caller or lifecycle.
+         * Logs the startup outcome for requests that run to completion or fail.
          *
          * @param error The operation failure, or null on success.
          */
@@ -120,7 +135,7 @@ internal class RealtimeTiming(
             error: Throwable? = null,
         ) {
             val message = synchronized(lock) {
-                if (reported) return
+                if (reported || isConditionUpdate) return
                 reported = true
                 val finishedAt = freeze()
                 if (error is CancellationException || (error is XmaxError && error.code == XmaxErrorCode.CANCELLED)) return
@@ -170,12 +185,10 @@ internal class RealtimeTiming(
             finishedAt: Long,
             error: Throwable?,
         ): String {
-            val update = Stage.UPDATE_CONDITIONS in durations
-            val title = when {
-                update && error == null -> XmaxLogger.localized("实时生成条件更新耗时", "Realtime Generation Update Timing")
-                update -> XmaxLogger.localized("实时生成条件更新未完成耗时", "Incomplete Realtime Generation Update Timing")
-                error == null -> XmaxLogger.localized("实时生成启动耗时", "Realtime Generation Startup Timing")
-                else -> XmaxLogger.localized("实时生成启动未完成耗时", "Incomplete Realtime Generation Startup Timing")
+            val title = if (error == null) {
+                XmaxLogger.localized("实时生成启动耗时", "Realtime Generation Startup Timing")
+            } else {
+                XmaxLogger.localized("实时生成启动未完成耗时", "Incomplete Realtime Generation Startup Timing")
             }
             val separator = XmaxLogger.localized("：", ": ")
             val total = if (error == null) XmaxLogger.localized("总耗时", "Total") else XmaxLogger.localized("已耗时", "Elapsed")
@@ -236,15 +249,12 @@ internal class RealtimeTiming(
         PUBLISH_LOCAL_STREAM("发布本地流", "Local Stream Publication", "publishing the local stream"),
         SUBMIT_START("提交开始信令", "Start Signal Submission", "submitting the start command"),
         WAIT_REMOTE_STREAM("等待远端流", "Remote Stream Wait", "waiting for the remote stream"),
-        WAIT_FIRST_FRAME("等待首帧", "First Frame Wait", "waiting for the first frame"),
-        UPDATE_CONDITIONS("更新生成条件", "Generation Conditions Update", "updating the generation conditions");
+        WAIT_FIRST_FRAME("等待首帧", "First Frame Wait", "waiting for the first frame");
 
         /** Returns the label in the configured log language. */
         fun label(): String = XmaxLogger.localized(chinese, english)
 
         /** Returns the message reported when the deadline expires at this stage. */
-        fun timeoutMessage(): String =
-            if (this == UPDATE_CONDITIONS) "Realtime generation timed out while $action."
-            else "Realtime generation startup timed out while $action."
+        fun timeoutMessage(): String = "Realtime generation startup timed out while $action."
     }
 }

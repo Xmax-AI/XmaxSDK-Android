@@ -90,7 +90,7 @@ class RealtimeTimingTest {
                 clock.advance(29_600)
                 val error = attempt.timeout()
                 clock.advance(2_000)
-                attempt.recordStage(UPDATE_CONDITIONS)
+                attempt.markConditionUpdate()
                 throw error
             }
         }.exceptionOrNull() as XmaxError
