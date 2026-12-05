@@ -356,12 +356,6 @@ internal class StreamController(
     }
 
     /**
-     * Whether the current generation requests external input frames.
-     */
-    internal val isRequestingExternalFrames: Boolean
-        get() = synchronized(stateLock) { state.generationTask != null }
-
-    /**
      * Whether local video is currently published to the RTC room.
      */
     private val isLocalVideoPublished: Boolean

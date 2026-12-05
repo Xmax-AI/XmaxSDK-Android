@@ -272,11 +272,11 @@ class XmaxRealtimeConnectionManagerTest {
         assertEquals(VideoSize(704, 1280), renderController.resolvedMediaSize)
         assertEquals(1, renderController.registrationCount)
 
-        assertEquals("session-id", manager.disconnect())
+        manager.disconnect()
+        assertEquals(listOf("session-id"), sessionService.closedSessionIds)
         assertEquals("", manager.currentSessionId)
         assertNull(manager.currentRemoteStream)
         assertTrue(streamController.disconnected)
-        assertEquals(listOf("session-id"), sessionService.closedSessionIds)
         assertSame(remoteStream.videoTrack, renderController.resetTrack)
     }
 

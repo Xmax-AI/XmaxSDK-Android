@@ -597,10 +597,8 @@ internal class XmaxRealtimeConnectionManager(
      * Disconnects RTC, releases remote rendering resources, and closes the server session.
      *
      * Local media remains available.
-     *
-     * @return The closed session identifier, or null if no session was active.
      */
-    suspend fun disconnect(): String? = operationMutex.withLock {
+    suspend fun disconnect() = operationMutex.withLock {
         val resources = synchronized(stateLock) {
             ConnectionResources(
                 activeSession,
@@ -623,7 +621,6 @@ internal class XmaxRealtimeConnectionManager(
             { releaseRtc() },
             { resources.session?.id?.let { closeSessionBestEffort(it) } },
         )
-        resources.session?.id
     }
 
     /**
