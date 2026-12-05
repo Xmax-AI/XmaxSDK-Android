@@ -54,7 +54,7 @@ internal class MediaSourceController(
     /**
      * The prepared media configuration.
      */
-    private var preparedMedia: PreparedMedia? = null
+    private var preparedConfiguration: MediaSourceConfiguration? = null
 
     /**
      * Whether media frame output is running.
@@ -65,7 +65,7 @@ internal class MediaSourceController(
      * Whether the prepared media contains audio.
      */
     override val hasAudio: Boolean
-        get() = synchronized(stateLock) { preparedMedia?.configuration?.hasAudio == true }
+        get() = synchronized(stateLock) { preparedConfiguration?.hasAudio == true }
 
     /**
      * Reads video metadata and prepares local input with the original aspect ratio.
@@ -76,7 +76,7 @@ internal class MediaSourceController(
     override suspend fun prepare(
         uri: Uri,
     ): MediaSourceConfiguration = operationMutex.withLock {
-        if (synchronized(stateLock) { preparedMedia != null }) {
+        if (synchronized(stateLock) { preparedConfiguration != null }) {
             throw XmaxError(
                 XmaxErrorCode.INVALID_CONFIGURATION,
                 "Stop the current media source before preparing another file",
@@ -98,10 +98,7 @@ internal class MediaSourceController(
                 metadata.hasAudio,
             )
             synchronized(stateLock) {
-                preparedMedia = PreparedMedia(
-                    metadata,
-                    configuration,
-                )
+                preparedConfiguration = configuration
             }
             configuration
         } catch (
@@ -116,7 +113,7 @@ internal class MediaSourceController(
      */
     override suspend fun start() = operationMutex.withLock {
         synchronized(stateLock) {
-            if (preparedMedia == null) {
+            if (preparedConfiguration == null) {
                 throw XmaxError(
                     XmaxErrorCode.INVALID_CONFIGURATION,
                     "Prepare the media file before starting it",
@@ -197,12 +194,12 @@ internal class MediaSourceController(
     }
 
     /**
-     * Stops local video output and clears prepared media metadata.
+     * Stops local video output and clears the prepared configuration.
      */
     override suspend fun stop() = operationMutex.withLock {
         synchronized(stateLock) {
             isRunning = false
-            preparedMedia = null
+            preparedConfiguration = null
         }
         playerController.stop()
     }
@@ -240,15 +237,4 @@ internal class MediaSourceController(
             MAX_GENERATION_INPUT_FPS,
         )
     }
-
-    /**
-     * The parsed media metadata and final playback configuration.
-     *
-     * @property metadata The original dimensions, orientation, duration, and audio metadata.
-     * @property configuration The media input dimensions, frame rate, rotation, and audio configuration.
-     */
-    private data class PreparedMedia(
-        val metadata: MediaFileMetadata,
-        val configuration: MediaSourceConfiguration,
-    )
 }
