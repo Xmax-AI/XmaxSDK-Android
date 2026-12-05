@@ -146,15 +146,13 @@ public interface XmaxRealtimeManaging {
     )
 
     /**
-     * Sets the listener for local video frames identified by Agora's generation metadata.
+     * Registers a listener for local video submitted for realtime generation.
      *
-     * The callback receives an owned I420 frame from before encoding. Match its task ID and frame ID
-     * with those from [setRemoteMediaFrameListener]. Each listener has its own delivery queue.
-     * Local output is available for Agora generation tasks with video uploaded by the SDK. Frames
-     * are delivered when Agora's video and metadata callbacks can be matched.
-     * Registration survives close.
+     * The listener receives independently owned I420 frames for recording or
+     * alignment with generated video. Frame delivery is supported for Agora
+     * sessions that publish video through the SDK.
      *
-     * @param listener The local video packet handler, or null to unregister it.
+     * @param listener The local video frame listener, or null to unregister it.
      */
     public suspend fun setLocalMediaFrameListener(
         listener: RealtimeMediaFrameListener?,
