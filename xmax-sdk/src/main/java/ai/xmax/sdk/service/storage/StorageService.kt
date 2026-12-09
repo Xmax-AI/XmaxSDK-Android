@@ -59,8 +59,6 @@ internal class StorageService(
      * Uploads encoded image data.
      *
      * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
      * @param safetyCheck Whether to check image content after upload.
      * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
@@ -68,15 +66,11 @@ internal class StorageService(
      */
     override suspend fun uploadImage(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         safetyCheck: Boolean,
         compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.Bytes(data),
-        fileName,
-        contentType,
         MediaType.IMAGE,
         safetyCheck,
         progress,
@@ -87,7 +81,6 @@ internal class StorageService(
      * Uploads a local image file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param safetyCheck Whether to check image content after upload.
      * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
@@ -95,14 +88,11 @@ internal class StorageService(
      */
     override suspend fun uploadImage(
         file: File,
-        contentType: String?,
         safetyCheck: Boolean,
         compression: Boolean,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.LocalFile(file),
-        file.name,
-        contentType ?: inferImageContentType(file.name),
         MediaType.IMAGE,
         safetyCheck,
         progress,
@@ -113,20 +103,14 @@ internal class StorageService(
      * Uploads encoded video data.
      *
      * @param data Encoded video file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     override suspend fun uploadVideo(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.Bytes(data),
-        fileName,
-        contentType,
         MediaType.VIDEO,
         false,
         progress,
@@ -136,18 +120,14 @@ internal class StorageService(
      * Uploads a local video file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     override suspend fun uploadVideo(
         file: File,
-        contentType: String?,
         progress: StorageProgressListener?,
     ): StoredFile = upload(
         StorageSource.LocalFile(file),
-        file.name,
-        contentType ?: inferVideoContentType(file.name),
         MediaType.VIDEO,
         false,
         progress,
@@ -194,11 +174,9 @@ internal class StorageService(
     )
 
     /**
-     * Validates and uploads media, with optional JPEG encoding and content safety checks for images.
+     * Uploads media with a MIME type derived from the selected encoding or source.
      *
      * @param source The local file or bytes to upload.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
      * @param mediaType The permitted upload media type.
      * @param checksSafety Whether to check image safety after upload.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
@@ -207,8 +185,6 @@ internal class StorageService(
      */
     private suspend fun upload(
         source: StorageSource,
-        fileName: String,
-        contentType: String,
         mediaType: MediaType,
         checksSafety: Boolean,
         progress: StorageProgressListener?,
@@ -216,16 +192,19 @@ internal class StorageService(
     ): StoredFile {
         val startedAt = System.nanoTime()
         return try {
-            val safeName = validateUpload(
+            validateUploadSource(
                 source,
-                fileName,
-                contentType,
                 mediaType,
             )
             val jpeg = if (encodeImageAsJpeg) prepareImage(source) else null
             val uploadSource = jpeg?.let { StorageSource.Bytes(it.data) } ?: source
-            val uploadName = if (jpeg != null) "${safeName.substringBeforeLast('.')}.jpg" else safeName
-            val uploadContentType = if (jpeg != null) "image/jpeg" else contentType.trim()
+            val uploadContentType = if (jpeg != null) "image/jpeg" else withContext(Dispatchers.IO) {
+                when (mediaType) {
+                    MediaType.IMAGE -> ImageUploadContentType.detect(source)
+                    MediaType.VIDEO -> VideoUploadContentType.detect(source)
+                }
+            }
+
             val resolution = jpeg?.let { formatResolution(
                 it.width,
                 it.height,
@@ -256,8 +235,7 @@ internal class StorageService(
             )
 
             val temporary = fetchStorageConfiguration()
-            val objectKey = "${temporary.prefix}${System.currentTimeMillis()}_" +
-                "${UUID.randomUUID().toString().lowercase()}_$uploadName"
+            val objectKey = "${temporary.prefix}${System.currentTimeMillis()}_${UUID.randomUUID()}"
             val stored = storageManager.upload(
                 source = uploadSource,
                 objectKey = objectKey,
@@ -443,20 +421,15 @@ internal class StorageService(
     }
 
     /**
-     * Validates upload data, filename, and media type, returning a usable object name.
+     * Validates that the upload source has bytes or references an existing file.
      *
      * @param source The local file or bytes to upload.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
-     * @param mediaType The permitted upload media type.
-     * @return The validated filename.
+     * @param mediaType The media type used to describe invalid input.
      */
-    private fun validateUpload(
+    private fun validateUploadSource(
         source: StorageSource,
-        fileName: String,
-        contentType: String,
         mediaType: MediaType,
-    ): String {
+    ) {
         when (source) {
             is StorageSource.Bytes -> if (source.data.isEmpty()) {
                 throw XmaxError(
@@ -471,118 +444,7 @@ internal class StorageService(
                 )
             }
         }
-
-        if (!contentType.trim().lowercase().startsWith("${mediaType.value}/")) {
-            throw XmaxError(
-                XmaxErrorCode.INVALID_CONFIGURATION,
-                "${mediaType.label} content type must begin with ${mediaType.value}/",
-            )
-        }
-
-        val safeName = sanitizeFileName(fileName)
-        if (safeName.isEmpty()) {
-            throw XmaxError(
-                XmaxErrorCode.INVALID_CONFIGURATION,
-                "${mediaType.label} file name cannot be empty",
-            )
-        }
-
-        return safeName
     }
-
-    /**
-     * Infers an image MIME type from its extension.
-     *
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @return The MIME type for the image extension.
-     */
-    private fun inferImageContentType(
-        fileName: String,
-    ): String = inferContentType(
-        fileName,
-        mapOf(
-            "jpg" to "image/jpeg",
-            "jpeg" to "image/jpeg",
-            "jpe" to "image/jpeg",
-            "png" to "image/png",
-            "gif" to "image/gif",
-            "webp" to "image/webp",
-            "heic" to "image/heic",
-            "heif" to "image/heif",
-            "bmp" to "image/bmp",
-            "svg" to "image/svg+xml",
-            "tif" to "image/tiff",
-            "tiff" to "image/tiff",
-            "avif" to "image/avif",
-        ),
-        "image",
-    )
-
-    /**
-     * Infers a video MIME type from its extension.
-     *
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @return The MIME type for the video extension.
-     */
-    private fun inferVideoContentType(
-        fileName: String,
-    ): String = inferContentType(
-        fileName,
-        mapOf(
-            "mp4" to "video/mp4",
-            "mov" to "video/quicktime",
-            "m4v" to "video/x-m4v",
-            "webm" to "video/webm",
-            "avi" to "video/x-msvideo",
-            "mkv" to "video/x-matroska",
-            "3gp" to "video/3gpp",
-            "3g2" to "video/3gpp2",
-            "ts" to "video/mp2t",
-        ),
-        "video",
-    )
-
-    /**
-     * Infers a media MIME type using the allowed extension mapping.
-     *
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param types The permitted filename extensions and MIME types.
-     * @param mediaType The permitted upload media type.
-     * @return The MIME type corresponding to an allowed extension.
-     */
-    private fun inferContentType(
-        fileName: String,
-        types: Map<String, String>,
-        mediaType: String,
-    ): String {
-        val extension = fileName.substringAfterLast(
-            '.',
-            "",
-        ).lowercase()
-        return types[extension] ?: throw XmaxError(
-            XmaxErrorCode.INVALID_CONFIGURATION,
-            "Unable to infer $mediaType content type from file extension",
-        )
-    }
-
-    /**
-     * Replaces invalid filename characters with underscores and strips invalid surrounding separators.
-     *
-     * @param value The text to normalize, validate, or display.
-     * @return A storage filename without directory components.
-     */
-    private fun sanitizeFileName(
-        value: String,
-    ): String = value.trim()
-        .replace(
-            Regex("[^\\p{L}\\p{N}._-]"),
-            "_",
-        )
-        .replace(
-            Regex("_+"),
-            "_",
-        )
-        .trim { it == '.' || it == '_' || it == '-' }
 
     /**
      * Checks whether a URL uses HTTP or HTTPS.

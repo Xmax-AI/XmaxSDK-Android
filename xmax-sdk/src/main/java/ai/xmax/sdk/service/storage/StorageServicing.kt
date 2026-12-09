@@ -24,8 +24,6 @@ internal interface StorageServicing {
      * Uploads encoded image data.
      *
      * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
      * @param safetyCheck Whether to check image content after upload.
      * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
@@ -33,8 +31,6 @@ internal interface StorageServicing {
      */
     suspend fun uploadImage(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         safetyCheck: Boolean,
         compression: Boolean,
         progress: StorageProgressListener?,
@@ -44,7 +40,6 @@ internal interface StorageServicing {
      * Uploads a local image file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param safetyCheck Whether to check image content after upload.
      * @param compression Whether to resize and encode as JPEG.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
@@ -52,7 +47,6 @@ internal interface StorageServicing {
      */
     suspend fun uploadImage(
         file: File,
-        contentType: String?,
         safetyCheck: Boolean,
         compression: Boolean,
         progress: StorageProgressListener?,
@@ -62,15 +56,11 @@ internal interface StorageServicing {
      * Uploads encoded video data.
      *
      * @param data Encoded video file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     suspend fun uploadVideo(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         progress: StorageProgressListener?,
     ): StoredFile
 
@@ -78,13 +68,11 @@ internal interface StorageServicing {
      * Uploads a local video file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     suspend fun uploadVideo(
         file: File,
-        contentType: String?,
         progress: StorageProgressListener?,
     ): StoredFile
 

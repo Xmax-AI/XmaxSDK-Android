@@ -14,36 +14,26 @@ import java.io.File
 
 /**
  * An interface for uploading and downloading media files.
- *
- * Suspending calls return transfer results or throw failures. Cancellation propagates to the
- * transfer. Progress arrives on the transfer thread; your app must dispatch UI updates to the main
- * thread. Downloads preserve the existing destination on failure; concurrent writes to the same
- * destination are rejected.
- *
- * Image uploads default to JPEG quality 90 and scale down proportionally when the pixel area exceeds
- * 1080 × 1920. The encoder composites transparency onto white. Set `compression = false` to upload
- * the original image, including its original format and dimensions.
- *
- * Set `safetyCheck` on image uploads to verify content after transfer. The upload call returns
- * the checked URL on success and throws [XmaxErrorCode.UNSAFE_IMAGE] if the image is rejected.
  */
 public interface XmaxStorageManaging {
 
     /**
      * Uploads encoded image data.
      *
-     * @param data Encoded image file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
-     * @param safetyCheck Whether to check image content after upload. Defaults to false.
-     * @param compression Whether to resize and encode as JPEG. Defaults to true.
+     * JPEG compression caps the pixel area at 1080 × 1920, preserves aspect ratio, and uses
+     * quality 90 with transparency composited onto white.
+     *
+     * @param data Encoded image file bytes. Keep the bytes unchanged until the call completes.
+     * @param safetyCheck Whether to verify the uploaded image and return the checked URL.
+     * @param compression Whether to encode as JPEG. Set to false to upload the original bytes
+     * with the MIME type detected from the image header.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
+     * @throws XmaxError With [XmaxErrorCode.MEDIA_ERROR] for an unrecognized image format or
+     * [XmaxErrorCode.UNSAFE_IMAGE] if the safety check rejects the image.
      */
     public suspend fun uploadImage(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         safetyCheck: Boolean = false,
         compression: Boolean = true,
         progress: XmaxStorageProgressListener? = null,
@@ -53,15 +43,14 @@ public interface XmaxStorageManaging {
      * Uploads a local image file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param safetyCheck Whether to check image content after upload. Defaults to false.
-     * @param compression Whether to resize and encode as JPEG. Defaults to true.
+     * @param safetyCheck Whether to verify the uploaded image and return the checked URL.
+     * @param compression Whether to encode as JPEG. Set to false to upload the original bytes
+     * with the MIME type detected from the image header.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     public suspend fun uploadImage(
         file: File,
-        contentType: String? = null,
         safetyCheck: Boolean = false,
         compression: Boolean = true,
         progress: XmaxStorageProgressListener? = null,
@@ -71,15 +60,14 @@ public interface XmaxStorageManaging {
      * Uploads an image from a local file path.
      *
      * @param filePath A readable local file path.
-     * @param contentType The media MIME type, or null to infer it from the extension.
-     * @param safetyCheck Whether to check image content after upload. Defaults to false.
-     * @param compression Whether to resize and encode as JPEG. Defaults to true.
+     * @param safetyCheck Whether to verify the uploaded image and return the checked URL.
+     * @param compression Whether to encode as JPEG. Set to false to upload the original bytes
+     * with the MIME type detected from the image header.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     public suspend fun uploadImage(
         filePath: String,
-        contentType: String? = null,
         safetyCheck: Boolean = false,
         compression: Boolean = true,
         progress: XmaxStorageProgressListener? = null,
@@ -88,16 +76,15 @@ public interface XmaxStorageManaging {
     /**
      * Uploads encoded video data.
      *
-     * @param data Encoded video file bytes.
-     * @param fileName The filename, including its extension, used to form the object name.
-     * @param contentType The media MIME type.
+     * The MIME type is detected from the video container.
+     *
+     * @param data Encoded video file bytes. Keep the bytes unchanged until the call completes.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
+     * @throws XmaxError With [XmaxErrorCode.MEDIA_ERROR] for an unrecognized video container.
      */
     public suspend fun uploadVideo(
         data: ByteArray,
-        fileName: String,
-        contentType: String,
         progress: XmaxStorageProgressListener? = null,
     ): XmaxUploadedFile
 
@@ -105,13 +92,11 @@ public interface XmaxStorageManaging {
      * Uploads a local video file.
      *
      * @param file A readable local file.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     public suspend fun uploadVideo(
         file: File,
-        contentType: String? = null,
         progress: XmaxStorageProgressListener? = null,
     ): XmaxUploadedFile
 
@@ -119,13 +104,11 @@ public interface XmaxStorageManaging {
      * Uploads a video from a local file path.
      *
      * @param filePath A readable local file path.
-     * @param contentType The media MIME type, or null to infer it from the extension.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The uploaded URL, object key, and entity tag.
      */
     public suspend fun uploadVideo(
         filePath: String,
-        contentType: String? = null,
         progress: XmaxStorageProgressListener? = null,
     ): XmaxUploadedFile
 
@@ -133,7 +116,8 @@ public interface XmaxStorageManaging {
      * Downloads an image to the specified local file.
      *
      * @param remoteUrl The HTTP or HTTPS URL to download.
-     * @param destination The destination file replaced after a successful download.
+     * @param destination The file replaced after a successful download. Each concurrent download
+     * requires a separate destination.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The downloaded local path and actual byte count.
      */
@@ -147,7 +131,8 @@ public interface XmaxStorageManaging {
      * Downloads an image to the specified local file.
      *
      * @param remoteUrl The HTTP or HTTPS URL to download.
-     * @param destinationPath The destination path replaced after a successful download.
+     * @param destinationPath The file path replaced after a successful download. Each concurrent
+     * download requires a separate destination.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The downloaded local path and actual byte count.
      */
@@ -161,7 +146,8 @@ public interface XmaxStorageManaging {
      * Downloads a video to the specified local file.
      *
      * @param remoteUrl The HTTP or HTTPS URL to download.
-     * @param destination The destination file replaced after a successful download.
+     * @param destination The file replaced after a successful download. Each concurrent download
+     * requires a separate destination.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The downloaded local path and actual byte count.
      */
@@ -175,7 +161,8 @@ public interface XmaxStorageManaging {
      * Downloads a video to the specified local file.
      *
      * @param remoteUrl The HTTP or HTTPS URL to download.
-     * @param destinationPath The destination path replaced after a successful download.
+     * @param destinationPath The file path replaced after a successful download. Each concurrent
+     * download requires a separate destination.
      * @param progress The transferred-byte and total-byte callback, or null to omit progress.
      * @return The downloaded local path and actual byte count.
      */

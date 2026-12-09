@@ -104,7 +104,6 @@ private data class SelectedMedia(
     val sourceUri: Uri,
     val localFile: File,
     val kind: StorageMediaKind,
-    val mimeType: String,
     val resolution: String,
     val size: Long,
 )
@@ -186,13 +185,11 @@ public fun StorageScreen(
                 val uploaded = when (media.kind) {
                     StorageMediaKind.IMAGE -> manager.uploadImage(
                         file = media.localFile,
-                        contentType = media.mimeType,
                         safetyCheck = withSafetyCheck,
                         progress = progress,
                     )
                     StorageMediaKind.VIDEO -> manager.uploadVideo(
                         file = media.localFile,
-                        contentType = media.mimeType,
                         progress = progress,
                     )
                 }
@@ -850,7 +847,7 @@ private suspend fun loadSelectedMedia(context: Context, uri: Uri): SelectedMedia
     } else {
         readVideoResolution(destination)
     }
-    SelectedMedia(uri, destination, kind, resolvedMimeType, resolution, destination.length())
+    SelectedMedia(uri, destination, kind, resolution, destination.length())
 }
 
 private fun readImageResolution(file: File): String {

@@ -56,7 +56,7 @@ class StorageImageUploadTest {
     fun allOverloadsUploadJpegWithinThePixelAreaLimit() = runBlocking {
         val backend = StorageBackend()
         val storage = XmaxStorageManager(StorageService(backend, backend))
-        val file = files.newFile("panorama.png")
+        val file = files.newFile("panorama")
         writeImage(
             file,
             4_096,
@@ -67,11 +67,7 @@ class StorageImageUploadTest {
         val original = file.readBytes()
 
         val uploads = listOf(
-            storage.uploadImage(
-                original,
-                file.name,
-                "image/png",
-            ),
+            storage.uploadImage(original),
             storage.uploadImage(file),
             storage.uploadImage(
                 file.path,
@@ -103,7 +99,8 @@ class StorageImageUploadTest {
         } finally {
             decoded.recycle()
         }
-        assertTrue(uploads.all { it.objectKey.endsWith("_panorama.jpg") })
+        val objectKey = Regex("images/\\d+_[0-9a-f-]{36}")
+        assertTrue(uploads.all { objectKey.matches(it.objectKey) })
         assertEquals(listOf("image/jpeg", "image/jpeg", "image/jpeg"), backend.contentTypes)
         assertEquals(listOf("https://storage.example/${uploads.last().objectKey}"), backend.checkedUrls)
         assertEquals("https://checked.example/panorama.jpg", uploads.last().url)
@@ -158,11 +155,7 @@ class StorageImageUploadTest {
 
         val failure = assertThrows(XmaxError::class.java) {
             runBlocking {
-                storage.uploadImage(
-                    byteArrayOf(1, 2, 3),
-                    "broken.png",
-                    "image/png",
-                )
+                storage.uploadImage(byteArrayOf(1, 2, 3))
             }
         }
 
