@@ -167,21 +167,25 @@ class XmaxRealtimeManagerTest {
 
     @Test
     fun `camera ratios resolve to each model's dimensions and default frame rate`() = runTest {
+        val fullHdSizes = mapOf(
+            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
+            RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
+            RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
+            RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
+            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
+        )
+        val flashSizes = mapOf(
+            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
+            RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
+            RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
+            RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
+            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
+        )
         val expectedSizes = mapOf(
-            RealtimeModel.X2_1 to mapOf(
-                RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
-                RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
-                RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
-                RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
-                RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
-            ),
-            RealtimeModel.X2_1_FLASH to mapOf(
-                RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
-                RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
-                RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
-                RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
-                RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
-            ),
+            RealtimeModel.X2_1 to fullHdSizes,
+            RealtimeModel.X2_1_FLASH to flashSizes,
+            RealtimeModel.X2_2 to fullHdSizes,
+            RealtimeModel.X2_2_FLASH to flashSizes,
         )
         for (model in RealtimeModel.entries) {
             for (ratio in RealtimeCameraRatio.entries) {

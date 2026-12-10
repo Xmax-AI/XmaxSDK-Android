@@ -22,11 +22,11 @@ public class RealtimeModelTest {
     @Test
     public fun `realtime models use environment routing and x21 stays the default`() {
         assertEquals(
-            listOf("x2.1", "x2.1-flash"),
+            listOf("x2.1", "x2.1-flash", "x2.2", "x2.2-flash"),
             RealtimeModel.entries.map { it.id },
         )
         assertEquals(
-            listOf("X2.1", "X2.1 Flash"),
+            listOf("X2.1", "X2.1-Flash", "X2.2", "X2.2-Flash"),
             RealtimeModel.entries.map { it.displayName },
         )
         assertEquals(RealtimeModel.X2_1, RealtimeConfiguration().model)
@@ -36,7 +36,7 @@ public class RealtimeModelTest {
     }
 
     @Test
-    public fun `models use distinct camera buckets and pixel limits`() {
+    public fun `models use configured camera buckets and pixel limits`() {
         val x21 = RealtimeModel.X2_1
         assertEquals(
             listOf(
@@ -50,6 +50,11 @@ public class RealtimeModelTest {
         )
         assertEquals(RealtimeVideoFormat(1080, 1920, 30), x21.defaultCameraFormat)
         assertEquals(2_100_000, x21.maximumInputPixels)
+
+        val x22 = RealtimeModel.X2_2
+        assertEquals(x21.supportedVideoFormats, x22.supportedVideoFormats)
+        assertEquals(x21.defaultCameraFormat, x22.defaultCameraFormat)
+        assertEquals(x21.maximumInputPixels, x22.maximumInputPixels)
 
         val flash = RealtimeModel.X2_1_FLASH
         assertEquals(
@@ -65,6 +70,11 @@ public class RealtimeModelTest {
         assertEquals(RealtimeVideoFormat(704, 1280, 30), flash.defaultCameraFormat)
         assertEquals(921_600, flash.maximumInputPixels)
 
+        val x22Flash = RealtimeModel.X2_2_FLASH
+        assertEquals(flash.supportedVideoFormats, x22Flash.supportedVideoFormats)
+        assertEquals(flash.defaultCameraFormat, x22Flash.defaultCameraFormat)
+        assertEquals(flash.maximumInputPixels, x22Flash.maximumInputPixels)
+
         for (model in RealtimeModel.entries) {
             assertEquals(30, model.defaultFrameRate)
             assertTrue(model.supportedVideoFormats.all { it.fps == model.defaultFrameRate })
@@ -78,17 +88,16 @@ public class RealtimeModelTest {
     }
 
     @Test
-    public fun `only X21 enables RTC retries and HTTP relay`() {
-        assertEquals(
-            listOf(RealtimeModel.X2_1),
-            RealtimeModel.entries.filter { it.redundantSignalingEnabled },
-        )
+    public fun `built-in models enable RTC retries and HTTP relay`() {
+        assertTrue(RealtimeModel.entries.all { RealtimeConfiguration(it).redundantSignalingEnabled })
     }
 
     @Test
     public fun `built-in models are selectable and regional preview models are removed`() {
         assertSame(RealtimeModel.X2_1, RealtimeModel.valueOf("X2_1"))
         assertSame(RealtimeModel.X2_1_FLASH, RealtimeModel.valueOf("X2_1_FLASH"))
+        assertSame(RealtimeModel.X2_2, RealtimeModel.valueOf("X2_2"))
+        assertSame(RealtimeModel.X2_2_FLASH, RealtimeModel.valueOf("X2_2_FLASH"))
         for (name in listOf("X2_1_1_PREVIEW_CN", "X2_1_1_PREVIEW_US")) {
             assertThrows(IllegalArgumentException::class.java) {
                 RealtimeModel.valueOf(name)
@@ -102,6 +111,15 @@ public class RealtimeModelTest {
         assertEquals(RealtimeModel.X2_1_FLASH, flash.model)
         assertEquals("x2.1-flash", flash.requestedModelId)
         assertEquals(RealtimeConfiguration(model = RealtimeModel.X2_1_FLASH), flash)
+
+        val x22 = RealtimeConfiguration(model = "x2.2")
+        assertEquals(RealtimeConfiguration(model = RealtimeModel.X2_2), x22)
+        assertEquals("x2.2", x22.requestedModelId)
+        assertTrue(x22.redundantSignalingEnabled)
+
+        val x22Flash = RealtimeConfiguration(model = "x2.2-flash")
+        assertEquals(RealtimeConfiguration(model = RealtimeModel.X2_2_FLASH), x22Flash)
+        assertEquals("x2.2-flash", x22Flash.requestedModelId)
 
         val unknown = flash.copy(model = "future-model")
         assertEquals(RealtimeModel.X2_1, unknown.model)

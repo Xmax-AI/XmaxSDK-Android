@@ -11,6 +11,38 @@
 package ai.xmax.sdk
 
 /**
+ * The input pixel limit for X2.1 and X2.2.
+ */
+private const val FULL_HD_INPUT_PIXEL_LIMIT = 2_100_000
+
+/**
+ * The camera resolutions shared by X2.1 and X2.2.
+ */
+private val standardCameraSize = mapOf(
+    RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
+    RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
+    RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
+    RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
+    RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
+)
+
+/**
+ * The input pixel limit for the Flash models.
+ */
+private const val FLASH_INPUT_PIXEL_LIMIT = 960 * 960
+
+/**
+ * The camera resolutions shared by the Flash models.
+ */
+private val flashCameraSizes = mapOf(
+    RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
+    RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
+    RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
+    RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
+    RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
+)
+
+/**
  * A realtime generation model supported by XmaxSDK.
  *
  * [id] identifies the model in server session requests.
@@ -32,37 +64,60 @@ public enum class RealtimeModel(
     /**
      * The X2.1 realtime generation model.
      */
+    @Deprecated(
+        message = "X2.1 will be phased out. Use X2.2 for new integrations.",
+        replaceWith = ReplaceWith(
+            "RealtimeModel.X2_2",
+            "ai.xmax.sdk.RealtimeModel",
+        ),
+    )
     X2_1(
         id = "x2.1",
         displayName = "X2.1",
-        maximumInputPixels = 2_100_000,
-        cameraSizes = mapOf(
-            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_920, 1_080),
-            RealtimeCameraRatio.RATIO_9_16 to VideoSize(1_080, 1_920),
-            RealtimeCameraRatio.RATIO_1_1 to VideoSize(1_408, 1_408),
-            RealtimeCameraRatio.RATIO_3_4 to VideoSize(1_152, 1_536),
-            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_536, 1_152),
-        ),
+        maximumInputPixels = FULL_HD_INPUT_PIXEL_LIMIT,
+        cameraSizes = standardCameraSize,
         redundantSignalingEnabled = true,
     ),
 
     /**
      * The X2.1 Flash realtime generation model.
      */
+    @Deprecated(
+        message = "X2.1 Flash will be phased out. Use X2.2 Flash for new integrations.",
+        replaceWith = ReplaceWith(
+            "RealtimeModel.X2_2_FLASH",
+            "ai.xmax.sdk.RealtimeModel",
+        ),
+    )
     X2_1_FLASH(
         id = "x2.1-flash",
-        displayName = "X2.1 Flash",
-        maximumInputPixels = 960 * 960,
-        cameraSizes = mapOf(
-            RealtimeCameraRatio.RATIO_9_16 to VideoSize(704, 1_280),
-            RealtimeCameraRatio.RATIO_16_9 to VideoSize(1_280, 704),
-            RealtimeCameraRatio.RATIO_1_1 to VideoSize(960, 960),
-            RealtimeCameraRatio.RATIO_4_3 to VideoSize(1_024, 768),
-            RealtimeCameraRatio.RATIO_3_4 to VideoSize(768, 1_024),
-        ),
+        displayName = "X2.1-Flash",
+        maximumInputPixels = FLASH_INPUT_PIXEL_LIMIT,
+        cameraSizes = flashCameraSizes,
+        redundantSignalingEnabled = true,
     ),
 
-    ;
+    /**
+     * The X2.2 realtime generation model.
+     */
+    X2_2(
+        id = "x2.2",
+        displayName = "X2.2",
+        maximumInputPixels = FULL_HD_INPUT_PIXEL_LIMIT,
+        cameraSizes = standardCameraSize,
+        redundantSignalingEnabled = true,
+    ),
+
+    /**
+     * The X2.2 Flash realtime generation model.
+     */
+    X2_2_FLASH(
+        id = "x2.2-flash",
+        displayName = "X2.2-Flash",
+        maximumInputPixels = FLASH_INPUT_PIXEL_LIMIT,
+        cameraSizes = flashCameraSizes,
+        redundantSignalingEnabled = true,
+    );
 
     /**
      * Supported video formats; camera dimensions must match exactly, while frame rates are recommended
