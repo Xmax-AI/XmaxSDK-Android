@@ -12,6 +12,7 @@ package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import io.agora.rtc2.video.AgoraVideoFrame
 
 /**
@@ -42,7 +43,7 @@ internal class AgoraGenerationTask(
         sink: RtcLocalVideoFrameSink?,
         submit: (AgoraVideoFrame) -> Boolean,
     ) {
-        val metadata = AgoraGenerationFrameMetadata(id, nextFrameId)
+        val metadata = RtcVideoFrameMetadata(id, nextFrameId)
         val submission = AgoraRtcVideoConverter.convertFrame(frame, metadata.encode())
         val listenerVersion = sink?.listenerVersion(this)
         nextFrameId++

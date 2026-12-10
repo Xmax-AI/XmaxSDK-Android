@@ -17,7 +17,7 @@ import ai.xmax.sdk.XmaxError
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
 import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
-import ai.xmax.sdk.foundation.rtc.agora.AgoraGenerationFrameMetadata
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautyPixels
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautyProcessor
 import ai.xmax.sdk.render.video.beauty.RealtimeBeautySession
@@ -41,7 +41,7 @@ class RealtimeMediaFrameDispatcherTest {
         val remote = RealtimeMediaFrameDispatcher(dispatcher)
         val task = Any()
         val binding = Any()
-        val metadata = AgoraGenerationFrameMetadata("task", 42)
+        val metadata = RtcVideoFrameMetadata("task", 42)
         val localEvents = mutableListOf<RealtimeMediaFrame>()
         val remoteEvents = mutableListOf<RealtimeMediaFrame>()
         local.setGeneration(task)

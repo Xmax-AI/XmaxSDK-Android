@@ -42,7 +42,7 @@ public interface RtcPlatform {
      * Submits one external video frame with optional SEI metadata.
      *
      * @param frame The video frame to process, display, or submit.
-     * @param seiData Optional video metadata; unused by the current Agora implementation.
+     * @param seiData The optional SEI payload when the adapter supplies no generation metadata.
      */
     fun pushExternalVideoFrame(
         frame: VideoFrame,

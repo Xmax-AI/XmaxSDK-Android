@@ -12,6 +12,7 @@
 package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrame
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import io.agora.base.VideoFrame
 import java.lang.reflect.Proxy
 import java.nio.ByteBuffer
@@ -70,11 +71,12 @@ class AgoraObservedVideoFrameTest {
         assertTrue(events.single().content is ai.xmax.sdk.RealtimeMediaFrame.Content.Video)
         assertEquals(audio.presentationTimeUs, events.single().presentationTimeUs)
 
-        native.metadataBuffer = ByteBuffer.wrap(AgoraGenerationFrameMetadata("task", 42).encode())
+        val metadata = RtcVideoFrameMetadata("task-example", 42)
+        native.metadataBuffer = ByteBuffer.wrap(checkNotNull(metadata.encode()))
         dispatcher.dispatch(generation, AgoraObservedVideoFrame(native, offsetUs))
         assertNull(events.first().taskId)
         assertNull(events.first().frameId)
-        assertEquals("task", events.last().taskId)
+        assertEquals("task-example", events.last().taskId)
         assertEquals(42L, events.last().frameId)
     }
 

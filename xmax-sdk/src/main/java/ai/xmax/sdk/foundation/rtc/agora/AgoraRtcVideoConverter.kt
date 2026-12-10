@@ -12,10 +12,13 @@ package ai.xmax.sdk.foundation.rtc.agora
 
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.VideoContentMode
+import ai.xmax.sdk.VideoFormat
 import ai.xmax.sdk.VideoFrame
+import ai.xmax.sdk.VideoFramePlane
 import ai.xmax.sdk.VideoPixelFormat
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
 import ai.xmax.sdk.foundation.rtc.media.contiguousI420Bytes
+import ai.xmax.sdk.foundation.rtc.media.fillI420FromPackedRgb
 import android.view.View
 import io.agora.rtc2.Constants
 import io.agora.rtc2.video.AgoraVideoFrame
@@ -141,60 +144,26 @@ internal object AgoraRtcVideoConverter {
                 y = ByteArray(lumaSize)
                 u = ByteArray(chromaSize)
                 v = ByteArray(chromaSize)
-                copyPackedRgbToI420(frame, pixels, y, u, v)
+                val pixelFormat = if (frame.format == AgoraVideoFrame.FORMAT_BGRA) {
+                    VideoPixelFormat.BGRA
+                } else {
+                    VideoPixelFormat.RGBA
+                }
+                fillI420FromPackedRgb(
+                    format = VideoFormat(width, height, pixelFormat),
+                    plane = VideoFramePlane(
+                        pixels,
+                        stride = width * 4,
+                        copyData = false,
+                    ),
+                    y = y,
+                    u = u,
+                    v = v,
+                )
             }
             else -> return null
         }
         return RealtimeVideoFrame(width, height, timestampUs, null, frame.rotation, y, u, v)
-    }
-
-    /**
-     * Converts packed RGB using BT.601 and averages chroma across each 2 × 2 block.
-     *
-     * @param frame The submitted RGBA or BGRA frame.
-     * @param pixels The packed pixels.
-     * @param y The destination luma plane.
-     * @param u The destination U chroma plane.
-     * @param v The destination V chroma plane.
-     */
-    private fun copyPackedRgbToI420(
-        frame: AgoraVideoFrame,
-        pixels: ByteArray,
-        y: ByteArray,
-        u: ByteArray,
-        v: ByteArray,
-    ) {
-        val width = frame.stride
-        val height = frame.height
-        val red = if (frame.format == AgoraVideoFrame.FORMAT_BGRA) 2 else 0
-        val blue = 2 - red
-        var chromaIndex = 0
-        for (top in 0 until height step 2) {
-            for (left in 0 until width step 2) {
-                var redSum = 0
-                var greenSum = 0
-                var blueSum = 0
-                val rows = minOf(2, height - top)
-                val columns = minOf(2, width - left)
-                repeat(rows) { row ->
-                    repeat(columns) { column ->
-                        val index = (top + row) * width + left + column
-                        val r = pixels[index * 4 + red].toInt() and 0xff
-                        val g = pixels[index * 4 + 1].toInt() and 0xff
-                        val b = pixels[index * 4 + blue].toInt() and 0xff
-                        y[index] = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).toByte()
-                        redSum += r
-                        greenSum += g
-                        blueSum += b
-                    }
-                }
-                val samples = rows * columns
-                val shift = 256 * samples
-                u[chromaIndex] = ((-38 * redSum - 74 * greenSum + 112 * blueSum + shift * 128 + shift / 2) / shift).toByte()
-                v[chromaIndex] = ((112 * redSum - 94 * greenSum - 18 * blueSum + shift * 128 + shift / 2) / shift).toByte()
-                chromaIndex++
-            }
-        }
     }
 
     /**

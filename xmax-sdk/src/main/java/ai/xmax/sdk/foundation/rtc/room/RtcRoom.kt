@@ -105,9 +105,10 @@ public interface RtcRoom {
 }
 
 /**
- * A room that sends and verifies video metadata for its current generation task.
+ * A room that tags and verifies video for its current generation task.
  */
-internal interface RtcGenerationMetadata {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcGenerationMetadata {
 
     /**
      * The output for owned local video frames tagged by the current generation.
@@ -127,17 +128,10 @@ internal interface RtcGenerationMetadata {
 }
 
 /**
- * Identifies the input frame associated with a generation video frame.
- */
-internal interface RtcVideoFrameMetadata {
-    val taskId: String
-    val frameId: Long?
-}
-
-/**
  * Receives owned local video without running app callbacks on the RTC thread.
  */
-internal interface RtcLocalVideoFrameSink {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcLocalVideoFrameSink {
 
     /**
      * Sets the active generation binding.

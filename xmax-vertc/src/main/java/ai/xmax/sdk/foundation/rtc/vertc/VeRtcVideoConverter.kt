@@ -14,8 +14,9 @@ import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.VideoContentMode
 import ai.xmax.sdk.VideoFrame
 import ai.xmax.sdk.VideoPixelFormat
-import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoFrame
+import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
 import ai.xmax.sdk.foundation.rtc.VideoEncodingConfiguration
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import android.view.View
 import com.ss.bytertc.engine.VideoCanvas
 import com.ss.bytertc.engine.VideoEncoderConfig
@@ -175,7 +176,7 @@ internal object VeRtcVideoConverter {
  */
 internal class VeRtcRemoteVideoFrame(
     private val frame: IVideoFrame,
-) : RtcRemoteVideoFrame {
+) : RtcGenerationVideoFrame {
 
     /**
      * The native buffer width, in pixels.
@@ -201,6 +202,28 @@ internal class VeRtcRemoteVideoFrame(
      * The displayed height after applying native rotation.
      */
     override val displayHeight: Int = if (rotationDegrees % 180 == 0) height else width
+
+    /**
+     * Whether the borrowed SEI has already been read.
+     */
+    private var metadataDecoded = false
+
+    /**
+     * The owned generation metadata read from the native frame.
+     */
+    private var decodedMetadata: RtcVideoFrameMetadata? = null
+
+    /**
+     * The task and frame IDs carried by this decoded result.
+     */
+    override val generationMetadata: RtcVideoFrameMetadata?
+        get() {
+            if (!metadataDecoded) {
+                decodedMetadata = RtcVideoFrameMetadata.decode(frame.seiData())
+                metadataDecoded = true
+            }
+            return decodedMetadata
+        }
 
     /**
      * Copies the three native planes into an independently owned public frame.

@@ -38,6 +38,8 @@ import ai.xmax.sdk.foundation.rtc.room.RtcJoinCredentials
 import ai.xmax.sdk.foundation.rtc.RtcEventListener
 import ai.xmax.sdk.foundation.rtc.RtcMessageQueue
 import ai.xmax.sdk.foundation.rtc.RtcQualityListener
+import ai.xmax.sdk.foundation.rtc.room.RtcGenerationMetadata
+import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
 import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import com.ss.bytertc.engine.RTCRoom
 import com.ss.bytertc.engine.RTCRoomConfig
@@ -56,6 +58,7 @@ import com.ss.bytertc.engine.type.RoomState
 import com.ss.bytertc.engine.type.RoomStateChangeReason
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -80,7 +83,34 @@ internal class VeRtcRoom(
     private val events: () -> RtcEventListener?,
     private val quality: () -> RtcQualityListener?,
     private val onDestroy: () -> Unit,
-) : RtcRoom {
+) : RtcRoom, RtcGenerationMetadata {
+
+    /**
+     * The active task used to tag local frames and confirm decoded results.
+     */
+    val generationFrames = VeRtcGenerationFrames()
+
+    /**
+     * The SDK dispatcher for submitted local generation frames.
+     */
+    override var localVideoFrameSink: RtcLocalVideoFrameSink?
+        get() = generationFrames.localVideoFrameSink
+        set(value) {
+            generationFrames.localVideoFrameSink = value
+        }
+
+    /**
+     * Updates the task associated with the room's video frames.
+     *
+     * @param taskId The active task ID, or null when generation stops.
+     * @param usesLocalFrames Whether the SDK publishes this task's video input.
+     */
+    override fun setGenerationTaskId(
+        taskId: String?,
+        usesLocalFrames: Boolean,
+    ) {
+        if (!closed) generationFrames.setTask(taskId, usesLocalFrames)
+    }
 
     /**
      * The active observer of one remote user's PCM.
@@ -473,9 +503,12 @@ internal class VeRtcRoom(
             if (listener == null) return videoRegistration.unregister(nativeStreamId)
 
             return videoRegistration.register(nativeStreamId) { isActive ->
+                val firstFrameReported = AtomicBoolean()
                 val sink = object : IVideoSink {
                     /**
-                     * Delivers a borrowed native frame and reports its orientation-correct dimensions.
+                     * Delivers a decoded frame and confirms the first frame with the current task ID.
+                     *
+                     * @param frame The decoded I420 frame borrowed for the duration of the callback.
                      */
                     override fun onFrame(
                         frame: IVideoFrame,
@@ -487,6 +520,9 @@ internal class VeRtcRoom(
                         try {
                             val remoteFrame = VeRtcRemoteVideoFrame(frame)
                             listener.onFrame(remoteFrame)
+                            if (firstFrameReported.get() || !generationFrames.matchesFirstFrame(remoteFrame.generationMetadata)) return
+                            if (!isActive() || closed || !firstFrameReported.compareAndSet(false, true)) return
+
                             listener.onFirstFrame(
                                 remoteFrame.displayWidth,
                                 remoteFrame.displayHeight,
@@ -704,6 +740,7 @@ internal class VeRtcRoom(
      */
     private fun stopCallbacks() {
         closed = true
+        generationFrames.setTask(null, usesLocalFrames = false)
         sender.close()
         sendScope.cancel()
     }

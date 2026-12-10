@@ -30,9 +30,9 @@ class AgoraGenerationTaskTest {
     /** Verifies consecutive capture frames are tagged and delivered with the same IDs. */
     @Test
     fun submitsFrameMetadataBeforeLocalDelivery() {
-        val task = AgoraGenerationTask("task", usesLocalFrames = true)
+        val task = AgoraGenerationTask("task-example", usesLocalFrames = true)
         val sink = LocalFrames().apply { setGeneration(task) }
-        val submitted = mutableListOf<AgoraGenerationFrameMetadata>()
+        val submitted = mutableListOf<RtcVideoFrameMetadata>()
         repeat(3) { index ->
             task.push(
                 frame(index),
@@ -52,8 +52,8 @@ class AgoraGenerationTaskTest {
     /** Verifies numbering starts over for a new task even without a local listener. */
     @Test
     fun tagsEverySubmissionWithoutLocalListener() {
-        val submitted = mutableListOf<AgoraGenerationFrameMetadata>()
-        for (id in listOf("first", "second")) {
+        val submitted = mutableListOf<RtcVideoFrameMetadata>()
+        for (id in listOf("task-first", "task-second")) {
             val task = AgoraGenerationTask(id, usesLocalFrames = true)
             task.push(frame(1), null) { nativeFrame ->
                 submitted += metadata(nativeFrame)
@@ -63,8 +63,8 @@ class AgoraGenerationTaskTest {
 
         assertEquals(
             listOf(
-                AgoraGenerationFrameMetadata("first", 0),
-                AgoraGenerationFrameMetadata("second", 0),
+                RtcVideoFrameMetadata("task-first", 0),
+                RtcVideoFrameMetadata("task-second", 0),
             ),
             submitted,
         )
@@ -73,24 +73,24 @@ class AgoraGenerationTaskTest {
     /** Verifies a failed native push does not expose an unsubmitted local frame. */
     @Test
     fun skipsLocalDeliveryForFailedSubmission() {
-        val task = AgoraGenerationTask("task", usesLocalFrames = true)
+        val task = AgoraGenerationTask("task-example", usesLocalFrames = true)
         val sink = LocalFrames().apply { setGeneration(task) }
         task.push(frame(5), sink) { false }
         assertTrue(sink.frames.isEmpty())
 
         task.push(frame(6), sink) { nativeFrame ->
-            assertEquals(AgoraGenerationFrameMetadata("task", 1), metadata(nativeFrame))
+            assertEquals(RtcVideoFrameMetadata("task-example", 1), metadata(nativeFrame))
             true
         }
-        assertEquals(AgoraGenerationFrameMetadata("task", 1), sink.frames.single().second)
+        assertEquals(RtcVideoFrameMetadata("task-example", 1), sink.frames.single().second)
         assertEquals(6, sink.frames.single().first.yData.get(0).toInt())
     }
 
     /** Decodes the exact payload present on a submitted Agora frame. */
     private fun metadata(
         frame: AgoraVideoFrame,
-    ): AgoraGenerationFrameMetadata =
-        checkNotNull(AgoraGenerationFrameMetadata.decode(ByteBuffer.wrap(frame.metadataBuffer)))
+    ): RtcVideoFrameMetadata =
+        checkNotNull(RtcVideoFrameMetadata.decode(ByteBuffer.wrap(frame.metadataBuffer)))
 
     /** Creates distinct pixels with the same timestamp in every submission. */
     private fun frame(

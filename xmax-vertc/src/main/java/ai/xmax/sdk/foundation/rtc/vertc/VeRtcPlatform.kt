@@ -179,21 +179,51 @@ internal class VeRtcPlatform(
 
     /**
      * Pushes a video frame from the SDK's local media pipeline.
+     *
+     * @param frame The frame supplied by the SDK media pipeline.
+     * @param seiData The optional SEI payload when there is no local generation task.
      */
     override fun pushExternalVideoFrame(
         frame: VideoFrame,
         seiData: ByteArray?,
     ) {
-        val nativeFrame = VeRtcVideoConverter.convertFrame(frame, seiData)
+        val generation = activeRoom?.generationFrames
+        if (generation == null) {
+            submitVideoFrame(frame, seiData)
+        } else {
+            generation.pushLocalFrame(frame, seiData) { payload ->
+                submitVideoFrame(frame, payload)
+            }
+        }
+    }
+
+    /**
+     * Submits one video frame and records the VeRTC push result.
+     *
+     * @param frame The SDK video frame.
+     * @param seiData The payload to attach to the native frame.
+     * @return True if VeRTC accepted the submission.
+     */
+    private fun submitVideoFrame(
+        frame: VideoFrame,
+        seiData: ByteArray?,
+    ): Boolean {
+        val nativeFrame = VeRtcVideoConverter.convertFrame(
+            frame,
+            seiData,
+        )
         val submittedAtUs = SystemClock.elapsedRealtimeNanos() / 1_000L
         val result = engine.pushExternalVideoFrame(nativeFrame)
         videoPushResults.record(result, nativeFrame.timestampUs, submittedAtUs)?.let { warning ->
             XmaxLogger.rtc.warn(message = { warning })
         }
+        return result >= 0
     }
 
     /**
      * Pushes one packet of mono PCM16 at 48 kHz.
+     *
+     * @param frame A 10 ms mono PCM16 packet at 48 kHz.
      */
     override fun pushExternalAudioFrame(
         frame: AudioFrame,

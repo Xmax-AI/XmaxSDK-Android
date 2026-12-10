@@ -88,6 +88,11 @@ public interface RtcRemoteVideoFrame {
 /**
  * An RTC video frame that can carry generation IDs from its encoded metadata.
  */
-internal interface RtcGenerationVideoFrame : RtcRemoteVideoFrame {
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public interface RtcGenerationVideoFrame : RtcRemoteVideoFrame {
+
+    /**
+     * The generation IDs decoded from this frame's SEI.
+     */
     val generationMetadata: RtcVideoFrameMetadata?
 }

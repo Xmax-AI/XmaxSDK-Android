@@ -10,6 +10,8 @@
 
 package ai.xmax.sdk.foundation.rtc.agora
 
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
+
 import ai.xmax.sdk.RealtimeVideoFrame
 import ai.xmax.sdk.foundation.rtc.RtcGenerationVideoFrame
 import io.agora.base.VideoFrame
@@ -49,17 +51,17 @@ internal class AgoraObservedVideoFrame(
     /**
      * The generation metadata attached to this decoded frame.
      */
-    override val generationMetadata: AgoraGenerationFrameMetadata?
+    override val generationMetadata: RtcVideoFrameMetadata?
         get() {
             if (!metadataDecoded) {
-                decodedMetadata = AgoraGenerationFrameMetadata.decode(frame.metadataBuffer)
+                decodedMetadata = RtcVideoFrameMetadata.decode(frame.metadataBuffer)
                 metadataDecoded = true
             }
             return decodedMetadata
         }
 
     private var metadataDecoded = false
-    private var decodedMetadata: AgoraGenerationFrameMetadata? = null
+    private var decodedMetadata: RtcVideoFrameMetadata? = null
 
     /**
      * Copies video pixels so callers can retain the frame after the callback returns.

@@ -144,7 +144,7 @@ public interface XmaxRealtimeManaging {
      * Registers a listener for local video submitted for realtime generation.
      *
      * The listener receives independently owned I420 frames for recording or
-     * alignment with generated video. Frame delivery is supported for Agora
+     * alignment with generated video. Frame delivery is supported for Agora and VeRTC
      * sessions that publish video through the SDK.
      *
      * @param listener The local video frame listener, or null to unregister it.
@@ -161,7 +161,7 @@ public interface XmaxRealtimeManaging {
      * 256 packets or 32 MiB; discarded output marks the next packet of that track discontinuous.
      * Removing the listener or changing streams invalidates queued events; an executing callback may
      * finish. Registration survives close. A video view binding is not required.
-     * Agora video packets expose the task and input frame IDs when supplied in the result SEI.
+     * Agora and VeRTC video packets expose the task and input frame IDs when supplied in the result SEI.
      *
      * @param listener The audio/video packet handler, or null to stop output.
      */

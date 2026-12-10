@@ -26,6 +26,7 @@ import ai.xmax.sdk.foundation.rtc.RtcQualityListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteAudioFrameListener
 import ai.xmax.sdk.foundation.rtc.RtcRemoteVideoSink
 import ai.xmax.sdk.foundation.rtc.room.RtcGenerationMetadata
+import ai.xmax.sdk.foundation.rtc.room.RtcVideoFrameMetadata
 import ai.xmax.sdk.foundation.rtc.room.RtcLocalVideoFrameSink
 import ai.xmax.sdk.foundation.rtc.room.RtcRoom
 import ai.xmax.sdk.foundation.rtc.room.RtcRoomState
@@ -193,7 +194,7 @@ private class AgoraRtcPlatform(
                          *
                          * @return The maximum payload size in bytes.
                          */
-                        override fun getMaxMetadataSize() = AgoraGenerationFrameMetadata.MAX_SIZE
+                        override fun getMaxMetadataSize() = RtcVideoFrameMetadata.MAX_SIZE
 
                         /**
                          * Leaves outgoing metadata to the individual submitted video frames.
@@ -610,7 +611,7 @@ private class AgoraRtcPlatform(
             frame: AgoraObservedVideoFrame,
         ): Boolean {
             val task = generationTask ?: return false
-            return !task.usesLocalFrames || frame.generationMetadata?.taskId == task.id
+            return !task.usesLocalFrames || frame.generationMetadata?.baseTaskId == task.id.substringBefore('?')
         }
 
         /**
